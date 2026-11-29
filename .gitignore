@@ -1,0 +1,12 @@
+# Jamais dans le dépôt
+.env
+*.env
+.claude/
+CLAUDE.md
+__pycache__/
+*.pyc
+diag*.json
+*.mp3
+*.m4a
+*.wav
+*.flac
