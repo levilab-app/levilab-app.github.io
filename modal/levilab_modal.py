@@ -20,7 +20,7 @@ import time
 
 import modal
 
-VERSION = "ia-1.2"
+VERSION = "ia-1.3"
 T4_PAR_SECONDE = 0.000164  # tarif Modal d'une T4, en dollars par seconde
 QUOTA_JOUR = int(os.environ.get("LEVILAB_QUOTA_JOUR", "30"))  # analyses par personne et par 24 h
 QUOTA_JOUR_ADMIN = 150
@@ -262,6 +262,7 @@ class Analyseur:
 
     def _analyser(self, audio: bytes, langue=None, etape=lambda e: None, diag=None):
         import subprocess
+        from concurrent.futures import ThreadPoolExecutor
 
         import numpy as np
         import torch
@@ -308,10 +309,16 @@ class Analyseur:
             return pathlib.Path(chemin).read_bytes()
 
         voix_mono = voix_st.mean(0).numpy().astype(np.float32)
-        pistes = {
-            "voix": encoder(voix_mono.tobytes(), 1, "64k", "voix"),
-            "musique": encoder(musique.T.contiguous().numpy().astype(np.float32).tobytes(), 2, "96k", "musique"),
+        a_encoder = {
+            "voix": (voix_mono.tobytes(), 1, "64k"),
+            "musique": (musique.T.contiguous().numpy().astype(np.float32).tobytes(), 2, "96k"),
         }
+        # pistes de travail (mono, légères) : le site s'en sert pour les temps, la basse et les accords
+        for nom, source, debit in (("basse", "bass", "48k"), ("batterie", "drums", "48k"), ("autres", "other", "64k")):
+            a_encoder[nom] = (out[noms.index(source)].mean(0).numpy().astype(np.float32).tobytes(), 1, debit)
+        with ThreadPoolExecutor(5) as ex:
+            taches = {nom: ex.submit(encoder, *v, nom) for nom, v in a_encoder.items()}
+            pistes = {nom: f.result() for nom, f in taches.items()}
         t["pistes"] = time.time() - t1
 
         etape("paroles")
@@ -418,9 +425,11 @@ class Analyseur:
                 _maj_journal(analyse_id, "erreur", time.time() - debut)
 
     @modal.method()
-    def tester(self, audio: bytes, langue=None):
+    def tester(self, audio: bytes, langue=None, rendre_pistes=False):
         res = self._analyser(audio, langue)
-        res["tailles"] = {k: len(v) for k, v in res.pop("pistes").items()}
+        res["tailles"] = {k: len(v) for k, v in res["pistes"].items()}
+        if not rendre_pistes:
+            res.pop("pistes")
         res["chargement"] = self.chargement
         return res
 
@@ -568,14 +577,17 @@ def api():
 #  Essai depuis le PC :  py -m modal run levilab_modal.py --fichier chant.mp3
 # ---------------------------------------------------------------------------
 @app.local_entrypoint()
-def main(fichier: str = "chant.mp3", langue: str = "", fois: int = 2):
+def main(fichier: str = "chant.mp3", langue: str = "", fois: int = 2, pistes: str = ""):
     data = pathlib.Path(fichier).read_bytes()
     print(f"Chant : {fichier} ({len(data) / 1e6:.1f} Mo)")
     a = Analyseur()
     precedent = None
     for essai in range(1, fois + 1):
         t0 = time.time()
-        r = a.tester.remote(data, langue or None)
+        r = a.tester.remote(data, langue or None, bool(pistes))
+        if pistes:  # --pistes dossier : garde les pistes séparées sur le PC
+            for k, v in r["pistes"].items():
+                (pathlib.Path(pistes) / f"{k}.m4a").write_bytes(v)
         print(f"\n=== Essai {essai} ===")
         print(f"Durée du chant : {r['duree']:.0f} s · langue {r['langue']} · {len(r['lignes'])} lignes")
         for k, v in r["t"].items():

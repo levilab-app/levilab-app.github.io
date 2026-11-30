@@ -30,8 +30,8 @@
     }
   }
 
-  const VERSION = 'a6-2026-11-24';
-  const CFG = Object.assign({ bLo: 50, bHi: 160, tLo: 120, tHi: 2100, bw: 0.2, bTop: 0.45, bThr: 0.22, group: true, firstW: 1.5, penDown: 0.12, penMid: 0.5, comp: 0.75, minPen: 0.02, cfScale: 0.2 }, root.KACFG || {});
+  const VERSION = 'a7-2026-11-30';
+  const CFG = Object.assign({ bLo: 50, bHi: 160, tLo: 120, tHi: 2100, bw: 0.2, bTop: 0.45, bThr: 0.22, group: true, firstW: 1.5, penDown: 0.12, penMid: 0.5, comp: 0.75, minPen: 0.02, cfScale: 0.2, harmB: 0.25, stemTop: 0.1, stemBw: 0.05, invShare: 0.35, invRoot: 0.35 }, root.KACFG || {});
   function hann(n) {
     const w = new Float64Array(n);
     for (let i = 0; i < n; i++) w[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (n - 1));
@@ -221,7 +221,8 @@
     return s / (Math.sqrt(sa * sb) || 1);
   }
 
-  function analyse(samples, sampleRate, prog) {
+  // stems (facultatif) : { basse, batterie, autres } au même rythme d'échantillonnage que samples
+  function analyse(samples, sampleRate, prog, stems) {
     prog = prog || function () {};
     prog(0.02);
     const base = toRate(samples, sampleRate);
@@ -230,6 +231,12 @@
 
     // 1. Tempo et temps
     const on = onsetEnvelope(x, sr, prog);
+    const st = stems && stems.basse && stems.autres ? { basse: toRate(stems.basse, sampleRate).x, autres: toRate(stems.autres, sampleRate).x, batterie: stems.batterie ? toRate(stems.batterie, sampleRate).x : null } : null;
+    if (st && st.batterie) {
+      // la batterie seule donne des attaques plus nettes : elle guide les temps là où elle joue
+      const od = onsetEnvelope(st.batterie, sr), mean = a => { let q = 0; for (let i = 0; i < a.length; i++) q += a[i]; return q / Math.max(1, a.length); };
+      if (mean(od.rms) > 0.08 * mean(on.rms)) for (let i = 0; i < on.o.length; i++) on.o[i] = 0.5 * on.o[i] + (od.o[i] || 0);
+    }
     let bpm = estimateTempo(on.o, on.fps);
     const bf = trackBeats(on.o, on.fps, bpm);
     let beats = bf.map(f => f * on.hop + on.offset);
@@ -253,6 +260,13 @@
     const tune = estimateTuning(x2, sr2);
     const C = chroma(x2, sr2, prog, tune);
     const nB = beats.length - 1;
+    let CH = null, CB = null;
+    if (st) {
+      const bs = decimate2(st.basse), au = decimate2(st.autres), harm = new Float32Array(x2.length);
+      for (let i = 0; i < harm.length; i++) harm[i] = CFG.harmB * (bs[i] || 0) + (au[i] || 0);
+      const bas = new Float32Array(x2.length); bas.set(bs.subarray(0, bas.length));
+      CH = chroma(harm, sr2, null, tune); CB = chroma(bas, sr2, null, tune);
+    }
     const segT = new Float64Array(nB * 12), segB = new Float64Array(nB * 12), segE = new Float64Array(nB), segBand = new Float64Array(nB * 4);
     for (let f = 0; f < C.nF; f++) {
       const t = f * C.hop + C.offset;
@@ -263,6 +277,24 @@
       for (let p = 0; p < 12; p++) { segT[lo * 12 + p] += C.tre[f * 12 + p]; segB[lo * 12 + p] += C.bas[f * 12 + p]; }
       segE[lo] += C.en[f];
       for (let q = 0; q < 4; q++) segBand[lo * 4 + q] += C.band[f * 4 + q];
+    }
+    const bassOn = st ? new Uint8Array(nB) : null;
+    if (st) {
+      // harmonie sans voix ni batterie ; là où ces pistes se taisent (a cappella), on garde le mélange
+      const hT = new Float64Array(nB * 12), hB = new Float64Array(nB * 12), bB = new Float64Array(nB * 12), hE = new Float64Array(nB), bE = new Float64Array(nB);
+      let lo = 0;
+      for (let f = 0; f < C.nF; f++) {
+        const t = f * C.hop + C.offset;
+        if (t < beats[0] || t >= beats[nB]) continue;
+        while (lo < nB - 1 && beats[lo + 1] <= t) lo++;
+        for (let p = 0; p < 12; p++) { hT[lo * 12 + p] += CH.tre[f * 12 + p]; hB[lo * 12 + p] += CH.bas[f * 12 + p]; bB[lo * 12 + p] += CB.bas[f * 12 + p]; }
+        hE[lo] += CH.en[f]; bE[lo] += CB.en[f];
+      }
+      for (let i = 0; i < nB; i++) {
+        if (hE[i] < 0.08 * segE[i]) continue;
+        bassOn[i] = bE[i] > 0.03 * segE[i] ? 1 : 0;
+        for (let p = 0; p < 12; p++) { segT[i * 12 + p] = hT[i * 12 + p]; segB[i * 12 + p] = bassOn[i] ? bB[i * 12 + p] : hB[i * 12 + p]; }
+      }
     }
     const eSorted = Array.from(segE).sort((a, b) => a - b);
     const eMed = eSorted[Math.floor(eSorted.length / 2)] || 1;
@@ -284,8 +316,8 @@
         const t = tmpl[c];
         let s = (v[t[0]] + v[t[1]] + v[t[2]]) / (nv * Math.sqrt(3));
         // la basse départage les accords voisins (Fa / La m, Si♭ / Ré m…)
-        s += CFG.bw * (b[t[0]] / sb) + 0.05 * (b[t[2]] / sb) - 0.1 * (b[t[1]] / sb);
-        if (bConf > CFG.bThr) s += bTop === t[0] ? CFG.bTop * bConf : (bTop === t[1] || bTop === t[2]) ? 0.03 : -0.2 * bConf;
+        s += (st ? CFG.stemBw : CFG.bw) * (b[t[0]] / sb) + 0.05 * (b[t[2]] / sb) - (st ? 0 : 0.1) * (b[t[1]] / sb);
+        if (bConf > CFG.bThr) s += bTop === t[0] ? (st ? CFG.stemTop : CFG.bTop) * bConf : (bTop === t[1] || bTop === t[2]) ? 0.03 : -0.2 * bConf;
         if (c >= 12) s -= CFG.minPen;
         out[o + c] = quiet ? s - 0.5 : s;
       }
@@ -370,6 +402,27 @@
       return { b: s.b, e: s.e, r: s.c % 12, q: s.c >= 12 ? 'm' : '', cf: Math.round(Math.max(0, Math.min(1, 0.5 + margin / CFG.cfScale)) * 100) / 100, alt: others.filter(c => c % 12 !== s.c % 12).slice(0, 3).map(c => [c % 12, c >= 12 ? 'm' : '']) };
     });
 
+    // 5b. Renversements, mesure par mesure : la piste basse tient nettement la tierce ou la quinte et presque pas la fondamentale
+    // (une basse qui alterne fondamentale et quinte dans la mesure n'est donc pas un renversement)
+    if (st) {
+      const cut = [];
+      for (const s of out) {
+        if (s.q === 'N') { cut.push(s); continue; }
+        const third = (s.r + (s.q === 'm' ? 3 : 4)) % 12, fifth = (s.r + 7) % 12;
+        for (let a = s.b; a < s.e;) {
+          const z = Math.min(s.e, a + bpb - (((a - down) % bpb) + bpb) % bpb), b = new Float64Array(12);
+          let tot = 0, n = 0, bs = null;
+          for (let i = a; i < z; i++) if (bassOn[i]) { n++; for (let p = 0; p < 12; p++) { b[p] += segB[i * 12 + p]; tot += segB[i * 12 + p]; } }
+          const top = b[third] >= b[fifth] ? third : fifth;
+          if (z - a >= 2 && n * 2 >= z - a && tot && b[top] / tot >= CFG.invShare && b[s.r] < CFG.invRoot * b[top]) bs = top;
+          const l = cut[cut.length - 1];
+          if (l && a > s.b && (l.bs == null ? null : l.bs) === bs) l.e = z;
+          else { const o = Object.assign({}, s, { b: a, e: z }); if (bs != null) o.bs = bs; cut.push(o); }
+          a = z;
+        }
+      }
+      out.length = 0; cut.forEach(o => out.push(o));
+    }
     // 6. Tonalité : profils + accords présents
     const durMaj = new Float64Array(12), durMin = new Float64Array(12);
     for (const s of out) { if (s.q === 'N') continue; const d = s.e - s.b; if (s.q === 'm') durMin[s.r] += d; else durMaj[s.r] += d; }
@@ -504,7 +557,7 @@
     }
     prog(1);
     return {
-      ver: VERSION,
+      ver: VERSION + (st ? '+pistes' : ''),
       sections,
       tuning: Math.round(tune * 100),
       keys,
@@ -708,7 +761,7 @@
         return;
       }
       try {
-        const res = analyse(e.data.samples, e.data.sr, p => root.postMessage({ type: 'progress', p }));
+        const res = analyse(e.data.samples, e.data.sr, p => root.postMessage({ type: 'progress', p }), e.data.stems);
         root.postMessage({ type: 'done', res });
       } catch (err) {
         root.postMessage({ type: 'error', message: String(err && err.message || err) });

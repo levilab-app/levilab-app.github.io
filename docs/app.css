@@ -324,3 +324,4 @@ input[type=email],input[type=password]{font:16px Inter,sans-serif;color:var(--in
 @media (prefers-reduced-motion: reduce){.iaspin{animation:none;border-top-color:var(--line);background:var(--sun)}}
 .iabar .iarun{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
 .iabar .iarun select{min-height:38px;padding:6px 10px;font-size:14px}
+.sctab{overflow-x:auto;margin-top:14px}.sctab table{border-collapse:collapse;width:100%}.sctab th,.sctab td{padding:7px 10px;border-bottom:1px solid rgba(128,128,128,.25);text-align:right;font-variant-numeric:tabular-nums}.sctab tbody th,.sctab thead th:first-child{text-align:left;font-weight:500}

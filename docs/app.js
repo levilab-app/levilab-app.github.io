@@ -30,6 +30,8 @@ const QNAME = { '':'Majeur', m:'Mineur', '7':'7', m7:'m7', maj7:'7M', sus4:'sus4
 const STYLES = ['Louange','Adoration','Gospel','Cantique','Chorale','Instrumental','Autre'];
 const LEVELS = ['Débutant','Intermédiaire','Avancé'];
 const PEAKRATE = 100;
+// même numéro de version que dans index.html, sinon le navigateur peut garder un ancien moteur
+const WORKERJS = (() => { const t = document.querySelector('script[src^="worker.js"]'); return t ? t.getAttribute('src') : 'worker.js'; })();
 
 const PF = { view:'tl', nota:'fr', zoom:90, speed:1, met:false, syn:false, simp:false, inst:'piano', oct:false, vol:0.9 };
 try { const l = JSON.parse(localStorage.getItem('kadans-prefs') || '{}'); if (l && typeof l === 'object') Object.keys(PF).forEach(k => { if (typeof l[k] === typeof PF[k]) PF[k] = l[k]; }); } catch (e) {}
@@ -806,7 +808,7 @@ $('#tools').addEventListener('click', e => {
   const a = t.dataset.t, b = W.beats;
   if (a === 'undo') return undo();
   if (a === 'kdel') { const i = +t.dataset.i; if (i > 0) retime(() => { W.keys.splice(i, 1); normKeys(); }); return; }
-  if (a === 'reanalyse') return reanalyse();
+  if (a === 'reanalyse') return reanalyse('');
   if (a === 'x2') retime(() => { const nb = []; for (let i = 0; i < b.length - 1; i++) nb.push(b[i], Math.round((b[i] + b[i + 1]) / 2 * 1000) / 1000); nb.push(b[b.length - 1]); W.beats = nb; W.chords.forEach(c => { c.b *= 2; c.e *= 2; }); W.keys.forEach(k => { k.b *= 2; }); W.sections.forEach(s => { s.b *= 2; }); lyrLines().forEach(l => { if (l.b != null) l.b *= 2; }); W.down = (W.down * 2) % W.bpb; W.bpm *= 2; });
   if (a === 'd2') retime(() => {
     if (b.length < 5) return;
@@ -881,7 +883,7 @@ function voiceRun(L2, R2, sr, prog) {
   return new Promise((res, rej) => {
     let w, done = false;
     const fallback = () => setTimeout(() => { try { res(window.KadansVoice(L2, R2, sr, prog)); } catch (e) { rej(e); } }, 30);
-    try { w = new Worker('worker.js'); } catch (e) { fallback(); return; }
+    try { w = new Worker(WORKERJS); } catch (e) { fallback(); return; }
     w.onmessage = e => { const m = e.data || {}; if (m.type === 'progress') prog(m.p); else if (m.type === 'done') { done = true; w.terminate(); res(m.res); } else if (m.type === 'error') { done = true; w.terminate(); rej(new Error(m.message)); } };
     w.onerror = ev => { if (ev && ev.preventDefault) ev.preventDefault(); if (done) return; done = true; try { w.terminate(); } catch (er) {} fallback(); };
     const a = new Float32Array(L2), b = R2 ? new Float32Array(R2) : null;
@@ -1140,7 +1142,7 @@ function runPitch(x, semis, prog) {
   return new Promise((res, rej) => {
     let w, done = false;
     const fallback = () => setTimeout(() => { try { res(window.KadansPitch(x, semis, prog)); } catch (e) { rej(e); } }, 30);
-    try { w = new Worker('worker.js'); } catch (e) { fallback(); return; }
+    try { w = new Worker(WORKERJS); } catch (e) { fallback(); return; }
     w.onmessage = e => { const m = e.data || {}; if (m.type === 'progress') prog(m.p); else if (m.type === 'done') { done = true; w.terminate(); res(m.chs[0]); } else if (m.type === 'error') { done = true; w.terminate(); rej(new Error(m.message)); } };
     w.onerror = ev => { if (ev && ev.preventDefault) ev.preventDefault(); if (done) return; done = true; try { w.terminate(); } catch (er) {} fallback(); };
     const copy = new Float32Array(x); w.postMessage({ type: 'pitch', chs: [copy], semis }, [copy.buffer]);
@@ -1285,8 +1287,8 @@ async function persistSong(S, say) {
   };
   if (S.ok) { detail.okBy = S.okBy || K.uid; detail.okAt = S.okAt || now; }
   if (S.auto) {
-    const a = S.auto, same = JSON.stringify(a.beats) === JSON.stringify(S.beats);
-    detail.auto = { ver: a.ver || '', bpm: a.bpm, down: a.down, bpb: a.bpb, key: a.key, keys: a.keys || null, chords: a.chords.map(c => ({ b: c.b, e: c.e, r: c.r, q: c.q })) };
+    const a = S.auto, same = JSON.stringify((a.beats || []).map(t => Math.round(t * 1000) / 1000)) === JSON.stringify(detail.beats);
+    detail.auto = { ver: a.ver || '', bpm: a.bpm, down: a.down, bpb: a.bpb, key: a.key, keys: a.keys || null, chords: a.chords.map(c => { const o = { b: c.b, e: c.e, r: c.r, q: c.q }; if (c.bs != null) o.bs = c.bs; return o; }) };
     if (!same && Array.isArray(a.beats)) detail.auto.beats = a.beats.map(t => Math.round(t * 1000) / 1000);
   }
   const resume = { title: detail.title, artist: detail.artist, style: detail.style, level: detail.level, key: detail.key, bpm: detail.bpm, dur: detail.dur, created: detail.created, by: detail.by, ok: detail.ok, mods: S.keys.length - 1, degs: S.chords.filter(c => c.q !== 'N').slice(0, 8).map(c => DNUM[relOf(c, S)] || 0) };
@@ -1342,7 +1344,7 @@ async function setWorking(song, blob) {
   if (!W.peaks) { try { const ab = await blob.arrayBuffer(); const buf = await ac().decodeAudioData(ab); W.peaks = peaksOf(buf); if (!W.dur) W.dur = buf.duration; } catch (e) {} }
   W.iaSeen = iaState(W.ia);
   if (W.iaSeen === 'fini' && !lyrLines().length && iaLines(W).length) applyIALyrics(true);
-  renderStudio(); pollIA();
+  renderStudio(); pollIA(); autoStems(W);
 }
 function num(v, d) { v = +v; return isFinite(v) ? v : d; }
 function parseKeys(x, last) {
@@ -1370,7 +1372,7 @@ function fromDetail(x, uid, id, audioPath, ia) {
     sections: Array.isArray(x.sections) ? x.sections.slice(0, 60).filter(s => s && isFinite(+s.b) && typeof s.name === 'string').map(s => ({ b: clamp(Math.round(+s.b), 0, last), name: s.name.slice(0, 24) })).sort((a, b) => a.b - b.b) : [],
     bpm: clamp(num(x.bpm, 100), 20, 400), bpb, down: clamp(Math.round(num(x.down, 0)), 0, bpb - 1),
     beats, chords: chords.filter(c => c.e > c.b), audioPath: typeof audioPath === 'string' && audioPath ? audioPath : null, ia: ia && typeof ia === 'object' ? ia : null, ok: x.ok === true, okBy: typeof x.okBy === 'string' ? x.okBy : null, okAt: num(x.okAt, 0),
-    auto: x.auto && typeof x.auto === 'object' && Array.isArray(x.auto.chords) ? x.auto : null, mime: typeof x.mime === 'string' && /^audio\/[\w.+-]+$/.test(x.mime) ? x.mime : 'audio/mpeg',
+    auto: x.auto && typeof x.auto === 'object' && Array.isArray(x.auto.chords) ? Object.assign({}, x.auto, { beats: Array.isArray(x.auto.beats) ? x.auto.beats : beats.slice() }) : null, mime: typeof x.mime === 'string' && /^audio\/[\w.+-]+$/.test(x.mime) ? x.mime : 'audio/mpeg',
     dur: num(x.dur, 0), tuning: clamp(Math.round(num(x.tuning, 0)), -50, 50), created: num(x.created, 0), by: typeof x.by === 'string' ? x.by : null, dirty: false, named: true, file: null, peaks: null
   };
 }
@@ -1407,45 +1409,77 @@ async function toMono(buf) {
     return { samples: out, sr: buf.sampleRate };
   }
 }
-function runAnalysis(samples, sr, prog) {
+function runAnalysis(samples, sr, prog, stems) {
   return new Promise((res, rej) => {
     let w, done = false;
-    const fallback = () => setTimeout(() => { try { res(window.KadansAnalyse(samples, sr, prog)); } catch (e) { rej(e); } }, 30);
-    try { w = new Worker('worker.js'); } catch (e) { fallback(); return; }
+    const fallback = () => setTimeout(() => { try { res(window.KadansAnalyse(samples, sr, prog, stems)); } catch (e) { rej(e); } }, 30);
+    try { w = new Worker(WORKERJS); } catch (e) { fallback(); return; }
     w.onmessage = e => { const m = e.data || {}; if (m.type === 'progress') prog(m.p); else if (m.type === 'done') { done = true; w.terminate(); res(m.res); } else if (m.type === 'error') { done = true; w.terminate(); rej(new Error(m.message)); } };
     w.onerror = ev => { if (ev && ev.preventDefault) ev.preventDefault(); if (done) return; done = true; try { w.terminate(); } catch (er) {} fallback(); };
     const copy = new Float32Array(samples);
-    w.postMessage({ samples: copy, sr }, [copy.buffer]);
+    w.postMessage({ samples: copy, sr, stems }, [copy.buffer]);
   });
 }
 const mimeOf = n => /\.m4a$/i.test(n) ? 'audio/mp4' : /\.wav$/i.test(n) ? 'audio/wav' : /\.ogg$/i.test(n) ? 'audio/ogg' : /\.flac$/i.test(n) ? 'audio/flac' : /\.aac$/i.test(n) ? 'audio/aac' : 'audio/mpeg';
 let IMPORTING = false;
 const keysOf = res => (Array.isArray(res.keys) && res.keys.length ? res.keys : [{ b: 0, pc: res.key.pc, mode: res.key.mode }]).map(k => ({ b: k.b, pc: k.pc, mode: k.mode }));
 const autoOf = res => JSON.parse(JSON.stringify({ ver: res.ver || '', bpm: res.bpm, down: res.down, bpb: res.bpb, key: res.key, keys: keysOf(res), beats: res.beats, chords: res.chords }));
-// useMusique : relance la détection sur la piste « musique » de l'IA (sans la voix), souvent plus juste pour les accords
-async function reanalyse(useMusique) {
+const hasStems = S => ['basse', 'batterie', 'autres'].every(t => hasStem(S, t));
+async function monoOf(blob) { return toMono(await ac().decodeAudioData((await blob.arrayBuffer()).slice(0))); }
+// détection sur les pistes séparées : batterie pour les temps, basse pour les fondamentales et renversements, autres pour l'harmonie
+async function detectStems(original, get, prog) {
+  const mix = await monoOf(original), stems = {};
+  for (const t of ['basse', 'batterie', 'autres']) {
+    const m = await monoOf(await get(t));
+    if (m.sr !== mix.sr) throw { u: "Les pistes n'ont pas pu être lues par ce navigateur." };
+    stems[t] = m.samples;
+  }
+  return runAnalysis(mix.samples, mix.sr, prog, stems);
+}
+// remplace la grille par une nouvelle détection, en gardant les paroles à la même seconde
+function applyDetection(S, res) {
+  pushUndo();
+  const old = S.beats, secs = lyrLines().map(l => l.b == null ? null : old[clamp(l.b, 0, old.length - 1)]);
+  Object.assign(S, { tuning: res.tuning || 0, key: res.key, keys: keysOf(res), sections: res.sections || [], bpm: res.bpm, bpb: res.bpb, down: res.down, beats: res.beats, chords: res.chords, auto: autoOf(res), ok: false });
+  lyrLines().forEach((l, i) => { if (secs[i] != null) l.b = nearestBeat(secs[i]); });
+  TL.sel = -1; LOOP.on = false; NOW.li = -2; markDirty(); refreshAll();
+}
+// mode : '' = audio d'origine, 'pistes' = pistes séparées de l'IA, 'musique' = piste musique seule (chants analysés avant ia-1.3)
+async function reanalyse(mode) {
   if (!W || !W.file || IMPORTING) return;
-  if (useMusique && !hasStem(W, 'musique')) { toast("La piste musique n'est pas encore prête : lance d'abord l'analyse IA.", 4000); return; }
-  if (!(await askConfirm(`Relancer la détection${useMusique ? ' sur la piste musique (sans la voix)' : ''} remplace le tempo, les mesures, la tonalité et les accords de ce chant (tu pourras annuler). Les paroles calées sont recalées sur les nouveaux temps.`, 'Ré-analyser'))) return;
-  const S = W;
-  IMPORTING = true; audio.pause(); showLoading(useMusique ? 'Chargement de la piste musique…' : "Ré-analyse de l'audio…");
+  if (mode && !(mode === 'pistes' ? hasStems(W) : hasStem(W, 'musique'))) { toast("Les pistes ne sont pas encore prêtes : lance d'abord l'analyse IA.", 4000); return; }
+  if (!(await askConfirm(`Relancer la détection${mode ? ' sans la voix' : ''} remplace le tempo, les mesures, la tonalité et les accords de ce chant (tu pourras annuler). Les paroles calées sont recalées sur les nouveaux temps.`, 'Ré-analyser'))) return;
+  const S = W, prog = p => { $('#loadmsg').textContent = "Ré-analyse de l'audio… " + Math.round(p * 100) + ' %'; };
+  IMPORTING = true; audio.pause(); showLoading(mode ? 'Chargement des pistes…' : "Ré-analyse de l'audio…");
   try {
-    const src = useMusique ? await stemBlob(S, 'musique') : S.file;
-    const buf = await ac().decodeAudioData((await src.arrayBuffer()).slice(0));
-    const mono = await toMono(buf);
-    const res = await runAnalysis(mono.samples, mono.sr, p => { $('#loadmsg').textContent = "Ré-analyse de l'audio… " + Math.round(p * 100) + ' %'; });
+    let res;
+    if (mode === 'pistes') res = await detectStems(S.file, t => stemBlob(S, t), prog);
+    else { const mono = await monoOf(mode === 'musique' ? await stemBlob(S, 'musique') : S.file); res = await runAnalysis(mono.samples, mono.sr, prog); }
     if (W !== S) return;
-    pushUndo();
-    // paroles : on passe en secondes avant de changer les temps, puis on les recale sur la nouvelle grille
-    const old = S.beats, secs = lyrLines().map(l => l.b == null ? null : old[clamp(l.b, 0, old.length - 1)]);
-    Object.assign(S, { tuning: res.tuning || 0, key: res.key, keys: keysOf(res), sections: res.sections || [], bpm: res.bpm, bpb: res.bpb, down: res.down, beats: res.beats, chords: res.chords, auto: autoOf(res), ok: false });
-    lyrLines().forEach((l, i) => { if (secs[i] != null) l.b = nearestBeat(secs[i]); });
-    TL.sel = -1; LOOP.on = false; NOW.li = -2; markDirty(); refreshAll();
+    applyDetection(S, res);
     toast("Nouvelle analyse prête : vérifie la grille, puis enregistre les modifications.", 5000);
   } catch (e) { toast(e && e.u ? e.u : "La ré-analyse a échoué."); }
   finally { IMPORTING = false; hideLoading(); }
 }
-
+// la grille est-elle encore exactement celle de la détection ? (dans le doute : non, on n'y touche pas)
+function untouched(S) {
+  const a = S && S.auto;
+  if (!a || S.ok || !Array.isArray(a.beats) || !a.key || a.bpb !== S.bpb || a.down !== S.down) return false;
+  const r = x => x.map(t => Math.round(t * 1000)).join(), c = x => x.map(o => [o.b, o.e, o.r, o.q, o.bs == null ? '' : o.bs].join(':')).join(), k = x => (x || []).map(o => [o.b, o.pc, o.mode].join(':')).join();
+  return r(a.beats) === r(S.beats) && c(a.chords) === c(S.chords) && k(a.keys || [{ b: 0, pc: a.key.pc, mode: a.key.mode }]) === k(S.keys);
+}
+// après l'IA : la grille est refaite sur les pistes séparées, seulement si personne ne l'a retouchée
+async function autoStems(S) {
+  if (!S || W !== S || S.stemTried || IMPORTING || !S.file || !K.on || !canWrite() || !hasStems(S) || /\+pistes/.test((S.auto && S.auto.ver) || '') || !untouched(S)) return;
+  S.stemTried = true; S.stemBusy = true; renderIA();
+  try {
+    const res = await detectStems(S.file, t => stemBlob(S, t), () => {});
+    if (W !== S || IMPORTING || SAVING || !untouched(S)) return; // retouchée entre-temps : on n'y touche pas
+    applyDetection(S, res);
+    toast('Accords et temps refaits sur les pistes séparées. Vérifie, puis enregistre (Ctrl+Z pour revenir).', 6000);
+  } catch (e) { if (W === S) toast("La grille n'a pas pu être refaite sur les pistes séparées : l'ancienne est gardée.", 4500); }
+  finally { S.stemBusy = false; if (W === S) renderIA(); }
+}
 /* ---------- analyse IA (voix / musique / paroles) ---------- */
 const IA = { timer: null };
 const IASTEP = { telechargement: "Récupération de l'audio", separation: 'Séparation de la voix et de la musique', paroles: 'Écriture des paroles', envoi: 'Envoi des pistes' };
@@ -1513,6 +1547,7 @@ function onIA() {
     const n = iaLines(W).filter(l => l.t).length;
     if (n && !lyrLines().length) { applyIALyrics(true); toast(`Analyse IA terminée : ${n} ligne${n > 1 ? 's' : ''} de paroles ajoutée${n > 1 ? 's' : ''}. Vérifie-les, puis enregistre.`, 6000); }
     else toast('Analyse IA terminée : les pistes voix et musique sont prêtes.', 4000);
+    W.stemBlob = {}; W.stemTried = false; autoStems(W);
   }
   renderIA();
 }
@@ -1525,7 +1560,7 @@ function renderIA() {
     const n = iaLines(W).filter(l => l.t).length;
     h = `<span class="iat">IA</span><div class="seg" id="iatrack" role="group" aria-label="Piste écoutée">${TRACKS.map(([k, l]) => `<button type="button" data-track="${k}" class="${W.track === k ? 'on' : ''}"${k !== 'original' && !hasStem(W, k) ? ' disabled' : ''}>${l}</button>`).join('')}</div>
       <span class="mute sm">${n ? `${n} ligne${n > 1 ? 's' : ''} de paroles${ia.langue ? ' en ' + esc(IALNAME[ia.langue] || String(ia.langue)) : ''}` : 'Pas de paroles détectées'}</span>
-      ${can && hasStem(W, 'musique') ? '<button type="button" class="btn sm" data-ia="chords" title="Relance la détection des accords sur la piste musique, sans la voix">Accords sans la voix</button>' : ''}
+      ${W.stemBusy ? '<span class="iaspin" aria-hidden="true"></span><span class="mute sm">Accords refaits sur les pistes séparées…</span>' : can && hasStem(W, 'musique') ? '<button type="button" class="btn sm" data-ia="chords" title="Relance la détection des temps et des accords sur les pistes séparées, sans la voix">Accords sans la voix</button>' : ''}
       ${can ? `<span class="iarun">${langSel('')}<button type="button" class="btn sm" data-ia="run" title="Refaire la séparation et les paroles (par exemple dans une autre langue)">Relancer l'IA</button></span>` : ''}`;
   } else if (st === 'en_attente' || st === 'en_cours') {
     const step = st === 'en_attente' ? 'Démarrage du serveur (jusqu\'à une minute)' : (IASTEP[ia.etape] || 'Analyse en cours');
@@ -1544,7 +1579,7 @@ $('#sia').addEventListener('click', e => {
   const t = e.target.closest('[data-track]'); if (t) { setTrack(t.dataset.track); return; }
   const b = e.target.closest('[data-ia]'); if (!b || !W) return;
   if (b.dataset.ia === 'run') startIA(W, false, $('#ialang') ? $('#ialang').value : '');
-  else if (b.dataset.ia === 'chords') reanalyse(true);
+  else if (b.dataset.ia === 'chords') reanalyse(hasStems(W) ? 'pistes' : 'musique');
 });
 // paroles de l'IA ([{t, s, e}] en secondes) → lignes calées sur les temps, une ligne vide quand la pause dépasse 2,5 s
 function iaLines(S) {
@@ -1775,10 +1810,11 @@ function openAccount() {
       <ul class="mlist" id="mlist"><li class="mute sm">Chargement…</li></ul>
       <form id="fmem"><label class="lab" for="amem">Ajouter un membre</label><div class="acts" style="margin:0;flex-wrap:nowrap"><input type="email" id="amem" placeholder="adresse e-mail" autocomplete="off" style="flex:1"><button class="btn pri">Ajouter</button></div></form>` : ''}
     <p class="sm" id="aer" role="alert" style="margin:10px 0 0;color:var(--d1)"></p>
-    <div class="acts"><button type="button" class="btn" data-out style="margin-right:auto">Se déconnecter</button><button type="button" class="btn pri" data-x>Fermer</button></div></div>`;
+    <div class="acts"><button type="button" class="btn" data-out style="margin-right:auto">Se déconnecter</button>${K.on ? '<button type="button" class="btn" data-score>Fiabilité</button>' : ''}<button type="button" class="btn pri" data-x>Fermer</button></div></div>`;
   s.hidden = false;
   const say = (m, ok) => { const p = $('#aer'); p.style.color = ok ? 'var(--d4)' : 'var(--d1)'; p.textContent = m; };
   s.querySelector('[data-x]').addEventListener('click', closeSheet);
+  if (s.querySelector('[data-score]')) s.querySelector('[data-score]').addEventListener('click', () => { closeSheet(); openScore(); });
   s.querySelector('[data-out]').addEventListener('click', async () => { closeSheet(); await LV.signOut(); toast('Tu es déconnecté.', 2500); });
   $('#fname').addEventListener('submit', async e => {
     e.preventDefault(); const v = $('#anm').value.trim(); if (!v) return;
@@ -1802,6 +1838,59 @@ function openAccount() {
     try { await LV.addMember(v); $('#amem').value = ''; say(v + ' peut maintenant créer son compte et utiliser LéviLab.', true); loadM(); } catch (x) { say(x && x.u ? x.u : "L'ajout a échoué."); }
   });
   $('#anm').focus();
+}
+/* ---------- fiabilité de la détection (grilles vérifiées) ---------- */
+let SCORING = false;
+const pct = v => v == null ? '—' : Math.round(v * 100) + ' %';
+function scoreTable(cols) {
+  const R = [['root', 'Bonne fondamentale'], ['mm', 'Bon accord, majeur ou mineur'], ['exact', 'Type exact (7, sus…)'], ['full', 'Type exact et bonne basse'], ['inv', 'Renversements trouvés'], ['key', 'Bonne tonalité'], ['beat', 'Temps bien placés'], ['down', 'Premiers temps bien placés']];
+  return `<div class="sctab"><table><thead><tr><th scope="col"></th>${cols.map(c => `<th scope="col">${esc(c.name)}<br><span class="mute sm">${c.t.n} chant${c.t.n > 1 ? 's' : ''}</span></th>`).join('')}</tr></thead><tbody>${R.map(([k, l]) => `<tr><th scope="row">${l}</th>${cols.map(c => `<td>${pct(c.t[k])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+}
+function openScore() {
+  const s = $('#sheet'), ids = LIB.filter(x => x.ok);
+  s.innerHTML = `<div class="box" role="dialog" aria-modal="true" aria-labelledby="sch"><h2 id="sch">Fiabilité de la détection</h2>
+    <p class="mute sm" style="margin-top:6px">Compare la détection aux grilles marquées « vérifiées ». ${ids.length} grille${ids.length > 1 ? 's' : ''} vérifiée${ids.length > 1 ? 's' : ''} sur ${LIB.length} chant${LIB.length > 1 ? 's' : ''}.${ids.length < 10 ? ' Vise au moins 10 chants variés : en dessous, le score est trop incertain.' : ''}</p>
+    ${ids.length ? '<div id="scout" aria-live="polite"></div><p class="mute sm">« Rejouer » relance le moteur actuel sur chaque audio vérifié (quelques secondes par chant, rien n\'est modifié).</p>' : '<p>Ouvre un chant, corrige toute sa grille à l\'oreille, clique sur « Marquer la grille vérifiée », puis enregistre.</p>'}
+    <p class="sm" id="scm" role="status" style="margin:10px 0 0"></p>
+    <div class="acts">${ids.length ? '<button type="button" class="btn" id="scgo" style="margin-right:auto">Rejouer le moteur actuel</button>' : ''}<button type="button" class="btn pri" data-x>Fermer</button></div></div>`;
+  s.hidden = false;
+  const alive = () => !!(s.querySelector('#sch')) && !s.hidden;
+  s.querySelector('[data-x]').addEventListener('click', closeSheet); s.querySelector('[data-x]').focus();
+  if (!ids.length) return;
+  const msg = m => { if (alive() && $('#scm')) $('#scm').textContent = m; };
+  const load = async id => { const row = await LV.getSong(id); return row ? fromDetail(row.detail, row.owner, row.id, row.audio_path, row.ia) : null; };
+  const gridOf = x => ({ beats: x.beats, chords: x.chords, bpb: x.bpb, down: x.down, key: x.key, keys: x.keys });
+  (async () => {
+    msg('Lecture des grilles…'); const list = []; let fail = 0;
+    for (const x of ids) { if (!alive()) return; try { const S = await load(x.id); if (S && S.ok && S.auto) list.push(LVScore.compare(gridOf(S), gridOf(S.auto))); else fail++; } catch (e) { fail++; } }
+    if (!alive()) return;
+    $('#scout').innerHTML = list.length ? scoreTable([{ name: "Détection d'origine", t: LVScore.total(list) }]) : '';
+    msg(fail ? `${fail} chant${fail > 1 ? 's' : ''} non mesuré${fail > 1 ? 's' : ''} (détection d'origine absente ou illisible).` : '');
+  })();
+  $('#scgo').addEventListener('click', async () => {
+    if (SCORING) return;
+    SCORING = true; $('#scgo').disabled = true;
+    const mix = [], mixP = [], pis = []; let fail = 0;
+    try {
+      for (let i = 0; i < ids.length; i++) {
+        if (!alive()) return;
+        msg(`Chant ${i + 1} sur ${ids.length} : ${ids[i].title}…`);
+        try {
+          const S = await load(ids[i].id), ref = gridOf(S), o = await LV.download(S.audioPath), m = await monoOf(o);
+          const a = LVScore.compare(ref, gridOf(await runAnalysis(m.samples, m.sr, () => {})));
+          mix.push(a);
+          if (hasStems(S)) { const b = LVScore.compare(ref, gridOf(await detectStems(o, t => LV.download(S.ia.pistes[t]), () => {}))); pis.push(b); mixP.push(a); }
+        } catch (e) { fail++; }
+      }
+      if (!alive()) return;
+      if (!mix.length) { msg("Aucun audio n'a pu être rejoué."); return; }
+      const cols = [{ name: 'Mélange', t: LVScore.total(mix) }];
+      // comparaison juste : les mêmes chants dans les deux colonnes
+      if (pis.length) { if (mixP.length !== mix.length) cols.push({ name: 'Mélange (mêmes chants)', t: LVScore.total(mixP) }); cols.push({ name: 'Pistes séparées', t: LVScore.total(pis) }); }
+      $('#scout').innerHTML = scoreTable(cols);
+      msg((fail ? `${fail} chant${fail > 1 ? 's' : ''} en échec. ` : '') + (pis.length ? '' : "Aucun chant vérifié n'a encore les pistes séparées : relance l'IA sur ces chants pour comparer."));
+    } finally { SCORING = false; if (alive() && $('#scgo')) $('#scgo').disabled = false; }
+  });
 }
 function initCaps() {
   if (!CLOUD) { LIBERR = 'nocfg'; LIBREADY = false; renderLib(); renderWho(); return; }
