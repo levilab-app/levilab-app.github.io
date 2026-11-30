@@ -102,6 +102,7 @@ drop policy if exists "chants: ajout membres" on public.chants;
 create policy "chants: ajout membres" on public.chants for insert to authenticated
   with check (public.est_membre() and owner = auth.uid());
 drop policy if exists "chants: modif propriétaire" on public.chants;
+drop policy if exists "chants: modif membres" on public.chants;
 create policy "chants: modif propriétaire" on public.chants for update to authenticated
   using (public.est_membre() and (owner = auth.uid() or public.est_admin()))
   with check (public.est_membre() and (owner = auth.uid() or public.est_admin()));
@@ -156,6 +157,11 @@ create policy "levilab audio: modif dans son dossier" on storage.objects for upd
 drop policy if exists "levilab audio: suppression dans son dossier" on storage.objects;
 create policy "levilab audio: suppression dans son dossier" on storage.objects for delete to authenticated
   using (bucket_id = 'audio' and public.est_membre() and ((storage.foldername(name))[1] = auth.uid()::text or public.est_admin()));
+
+-- ---------- 6. Corrections partagées ----------
+-- Lancer ensuite le fichier corrections-partagees.sql (relancer ce schéma remet la règle d'origine : relance alors aussi l'autre fichier).
+
+drop function if exists public.corrections_partagees();
 
 -- Fin. Vérification rapide : cette requête doit renvoyer 4 lignes.
 select table_name from information_schema.tables

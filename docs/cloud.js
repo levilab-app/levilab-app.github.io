@@ -8,16 +8,18 @@
   const modalUrl = filled(CFG.modalUrl) ? CFG.modalUrl.replace(/\/+$/, '') : '';
   const BUCKET = 'audio';
 
-  const state = { known: false, uid: null, email: null, role: null, nom: null };
+  const state = { known: false, uid: null, email: null, role: null, nom: null, partage: false };
   const subs = [];
   const emit = () => subs.forEach(f => { try { f(Object.assign({}, state)); } catch (e) { console.error(e); } });
 
   async function load(session) {
     const u = session && session.user;
-    state.uid = u ? u.id : null; state.email = u ? u.email : null; state.role = null; state.nom = null;
+    state.uid = u ? u.id : null; state.email = u ? u.email : null; state.role = null; state.nom = null; state.partage = false;
     if (u) {
       try {
-        const [r, p] = await Promise.all([sb.rpc('mon_role'), sb.from('profils').select('nom').eq('id', u.id).maybeSingle()]);
+        // corrections_partagees n'existe pas tant que corrections-partagees.sql n'a pas été lancé : on garde alors l'ancien fonctionnement
+        const [r, p, cp] = await Promise.all([sb.rpc('mon_role'), sb.from('profils').select('nom').eq('id', u.id).maybeSingle(), sb.rpc('corrections_partagees')]);
+        state.partage = !!(cp && !cp.error && cp.data === true);
         state.role = r && !r.error ? (r.data || null) : null;
         state.nom = (p && p.data && p.data.nom) || (u.user_metadata && u.user_metadata.nom) || String(u.email || '').split('@')[0];
       } catch (e) { console.error(e); }
@@ -72,10 +74,18 @@
 
     // ---- bibliothèque ----
     async listSongs() { return chk(await sb.from('chants').select('id,owner,resume,etat:ia->>etat').order('cree_le', { ascending: false }).limit(2000), 'Bibliothèque illisible.') || []; },
-    async getSong(id) { return chk(await sb.from('chants').select('id,owner,detail,audio_path,ia').eq('id', id).maybeSingle(), 'Chant illisible.'); },
+    async getSong(id) { return chk(await sb.from('chants').select('id,owner,detail,audio_path,ia' + (state.partage ? ',version,maj_par' : '')).eq('id', id).maybeSingle(), 'Chant illisible.'); },
     async getIA(id) { const d = chk(await sb.from('chants').select('ia').eq('id', id).maybeSingle()); return d ? d.ia : null; },
     async insertSong(row) { chk(await sb.from('chants').insert(row), "L'enregistrement a échoué."); },
-    async updateSong(id, row) {
+    // version : celle que la personne a ouverte. Si quelqu'un a enregistré entre-temps, rien n'est écrit et on renvoie { conflict }
+    async updateSong(id, row, version) {
+      if (state.partage && version) {
+        const r = chk(await sb.from('chants').update(row).eq('id', id).eq('version', version).select('version'), "L'enregistrement a échoué.");
+        if (r && r.length) return r[0].version;
+        const now = chk(await sb.from('chants').select('version,maj_par').eq('id', id).maybeSingle(), "L'enregistrement a échoué.");
+        if (now && now.version !== version) throw { conflict: true, version: now.version, par: now.maj_par, u: "Quelqu'un d'autre a enregistré ce chant entre-temps." };
+        throw { u: now ? "Enregistrement refusé : ton accès ne permet pas de modifier ce chant." : 'Ce chant a été supprimé.' };
+      }
       const d = chk(await sb.from('chants').update(row).eq('id', id).select('id'), "L'enregistrement a échoué.");
       if (!d || !d.length) throw { u: "Enregistrement refusé : ce chant n'est pas à toi, ou il a été supprimé." };
     },

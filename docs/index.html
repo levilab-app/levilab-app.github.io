@@ -4,18 +4,26 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>LéviLab</title>
+<meta name="description" content="LéviLab : écouter, comprendre et corriger ensemble les grilles de nos chants.">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2f4f5">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#101317">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="LéviLab">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=20261130a">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wdth,wght@75..100,400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css?v=20261130c">
 </head>
 <body>
-<div class="spectrum" aria-hidden="true"></div>
 <header class="top">
-  <a class="logo" href="#bibliotheque" aria-label="LéviLab, accueil"><i aria-hidden="true"><b style="background:var(--d1)"></b><b style="background:var(--sun)"></b><b style="background:var(--d4)"></b><b style="background:var(--d5)"></b></i><span>Lévi<span style="color:var(--sun)">Lab</span></span></a>
+  <a class="logo" href="#bibliotheque" aria-label="LéviLab, accueil"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--brand)"/><path d="M9 7h4v14h10v4H9z" fill="#fff"/><path d="M16 14h4v4h-4z" fill="#f0c469"/></svg><span>LéviLab</span></a>
   <nav class="nav" aria-label="Sections">
-    <a href="#bibliotheque" data-v="bibliotheque">Bibliothèque</a>
-    <a href="#importer" data-v="importer">Importer</a>
+    <a href="#bibliotheque" data-v="bibliotheque">Chants</a>
+    <a href="#importer" data-v="importer">Ajouter</a>
     <a href="#studio" data-v="studio">Studio</a>
     <a href="#academy" data-v="academy">Academy</a>
   </nav>
@@ -23,153 +31,189 @@
 </header>
 
 <main>
-<section class="view" id="v-bibliotheque">
+<section class="view" id="v-bibliotheque" hidden>
   <div class="wrap">
-    <div class="lib-hd">
-      <div><h1>Notre bibliothèque</h1><p class="mute">Chaque chant importé par l'équipe vient remplir la base. Ouvre-en un pour le travailler dans le studio.</p></div>
-      <div class="stats" id="lstats"></div>
-    </div>
+    <div class="lib-hd"><h1>Chants</h1><div id="lstats"></div></div>
+    <a class="resume" id="resume" href="#studio" hidden><span class="mute sm">Reprendre</span><b id="rtitle"></b><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>
     <div class="filters">
-      <input type="search" id="lq" placeholder="Chercher un chant ou un artiste" aria-label="Chercher un chant ou un artiste">
+      <div class="srch"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><input type="search" id="lq" placeholder="Titre ou artiste" aria-label="Chercher un chant ou un artiste"></div>
+      <button type="button" class="ic" id="lfil" aria-expanded="false" aria-controls="lmore" aria-label="Filtrer et trier"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M7 12h10M10 17h4"/></svg></button>
+    </div>
+    <div class="lmore" id="lmore" hidden>
+      <select id="lstyle" aria-label="Style"><option value="">Tous les styles</option></select>
       <select id="llevel" aria-label="Niveau"><option value="">Tous les niveaux</option></select>
       <select id="lsort" aria-label="Trier"><option value="new">Plus récents</option><option value="title">Titre A → Z</option><option value="bpm">Tempo</option></select>
     </div>
-    <div class="chips" id="lstyle" style="margin-bottom:18px"></div>
+    <div class="chips" id="lstat" role="group" aria-label="État des chants"></div>
     <div id="lgrid"></div>
   </div>
 </section>
 
 <section class="view" id="v-importer" hidden>
   <div class="wrap narrow">
-    <h1>Importer un chant</h1>
-    <p class="mute" style="margin-top:8px">MP3, M4A, WAV, OGG ou FLAC. L'analyse se fait sur ton appareil : tempo, mesures, accords et tonalité. Une fois le chant enregistré, l'analyse IA sépare la voix de la musique et écrit les paroles. Tu pourras tout corriger ensuite dans le studio.</p>
+    <h1>Ajouter un chant</h1>
     <label class="drop" id="drop">
       <input type="file" id="file" accept="audio/*,.mp3,.m4a,.wav,.ogg,.flac,.aac" multiple>
-      <svg viewBox="0 0 64 64" aria-hidden="true"><rect x="6" y="26" width="6" height="12" rx="3" fill="var(--d1)"/><rect x="16" y="18" width="6" height="28" rx="3" fill="var(--d2)"/><rect x="26" y="8" width="6" height="48" rx="3" fill="var(--sun)"/><rect x="36" y="16" width="6" height="32" rx="3" fill="var(--d4)"/><rect x="46" y="22" width="6" height="20" rx="3" fill="var(--d5)"/><rect x="56" y="28" width="4" height="8" rx="2" fill="var(--d6)"/></svg>
-      <b><span class="only-desk">Glisse ton audio ici</span><span class="only-phone">Choisis un audio</span></b>
-      <span class="mute"><span class="only-desk">ou clique pour choisir un ou plusieurs fichiers</span><span class="only-phone">un ou plusieurs, depuis tes fichiers</span></span>
+      <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 16v4h16v-4"/></svg>
+      <b><span class="only-desk">Glisse un audio ici, ou clique</span><span class="only-phone">Choisir un audio</span></b>
+      <span class="mute sm">MP3, M4A, WAV, OGG ou FLAC · plusieurs fichiers possibles</span>
     </label>
-    <div class="alt">
-      <label class="sm mute" for="file2">Ou avec le sélecteur classique :</label>
-      <input type="file" id="file2" accept="audio/*" multiple>
-    </div>
-    <p class="mute sm" style="margin-top:10px">Rien ne s'ouvre ? Certaines applis bloquent le choix de fichier quand elles ouvrent un lien. Ouvre alors LéviLab directement dans ton navigateur (Safari, Chrome…).</p>
-    <ol class="steps" id="isteps" hidden><li>Lecture du fichier</li><li>Rythme et temps</li><li>Accords</li><li>Tonalité</li></ol>
+    <ol class="steps" id="isteps" hidden><li>Lecture</li><li>Temps</li><li>Accords</li><li>Tonalité</li></ol>
     <div class="pbar" id="ibar" hidden><i></i></div>
     <p id="imsg" class="mute" style="margin-top:12px" aria-live="polite"></p>
     <ol class="batch" id="ibatch" hidden></ol>
-    <div class="empty" style="margin-top:28px;text-align:left">
-      <h3>Pour une bonne détection</h3>
-      <p class="sm" style="margin:8px 0 0">Prends un enregistrement propre, sans longue intro parlée. La détection reconnaît les accords majeurs et mineurs ; tu ajoutes les 7e, sus ou basses inversées à la main dans le studio. Si le tempo trouvé est le double ou la moitié du vrai, un bouton le corrige.</p>
-    </div>
+    <dl class="facts">
+      <div><dt>Sur ton appareil</dt><dd>Tempo, mesures, accords et tonalité.</dd></div>
+      <div><dt>Après l'enregistrement</dt><dd>L'IA sépare la voix et les instruments, et écrit les paroles.</dd></div>
+      <div><dt>Pour une bonne détection</dt><dd>Un enregistrement propre, sans longue intro parlée.</dd></div>
+    </dl>
+    <details class="alt"><summary>Rien ne s'ouvre ?</summary>
+      <p class="mute sm">Certaines applis bloquent le choix de fichier quand elles ouvrent un lien. Ouvre LéviLab dans Safari ou Chrome, ou essaie ce sélecteur :</p>
+      <input type="file" id="file2" accept="audio/*" multiple aria-label="Sélecteur de fichier classique">
+    </details>
   </div>
 </section>
 
 <section class="view" id="v-studio" hidden>
-  <div class="wrap">
-    <div class="empty" id="sempty">
+  <div class="wrap" id="sempty">
+    <div class="empty">
       <h2>Aucun chant ouvert</h2>
-      <p>Importe un audio ou ouvre un chant de la bibliothèque pour le travailler ici.</p>
-      <div class="acts" style="justify-content:center"><a class="btn pri" href="#importer">Importer un audio</a><a class="btn" href="#bibliotheque">Voir la bibliothèque</a></div>
+      <p>Ouvre un chant de la bibliothèque, ou ajoute un audio.</p>
+      <div class="acts" style="justify-content:center"><a class="btn pri" href="#bibliotheque">Voir les chants</a><a class="btn" href="#importer">Ajouter un audio</a></div>
     </div>
-    <div id="sbody" hidden>
-      <div class="song-hd">
-        <div class="song-t"><h1 id="stitle"></h1><p class="mute" id="sartist"></p></div>
-        <div class="acts"><span class="badge" id="sstate"></span><button type="button" class="btn" id="bverif" aria-pressed="false">Marquer la grille vérifiée</button><button type="button" class="btn" id="blyr">Paroles</button><button type="button" class="btn" id="binfo">Infos</button><button type="button" class="btn pri" id="bsave">Enregistrer</button></div>
-      </div>
-      <div class="info" id="sinfo"></div>
-      <div class="iabar" id="sia" hidden></div>
-      <div class="stage">
-        <div class="now" id="now">
-          <div class="now-top"><span id="nbar">Mesure 1</span><span class="beats" id="nbeats"></span></div>
-          <div class="now-ch"><b id="nname">—</b><span id="nsub"></span></div>
-          <div class="now-lyr" id="nlyr" hidden><b id="nly1"></b><span id="nly2"></span></div>
-          <div class="now-notes" id="nnotes"></div>
-          <div class="next"><span class="mute">Ensuite</span><b id="xname">—</b><span class="mute" id="xin"></span></div>
+  </div>
+  <div id="sbody" data-tab="grid" hidden>
+    <header class="sh">
+      <a class="ic ghost" href="#bibliotheque" aria-label="Retour aux chants"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>
+      <div class="song-t"><h1 id="stitle"></h1><p class="mute" id="sartist"></p></div>
+      <span class="badge" id="sstate"></span>
+      <button type="button" class="btn pri sm" id="bsave">Enregistrer</button>
+      <div class="menuw"><button type="button" class="ic ghost" id="bmenu" aria-label="Options du chant" aria-expanded="false" aria-controls="smenu"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.4"/></svg></button>
+        <div class="menu" id="smenu" hidden><button type="button" id="bverif" aria-pressed="false">Marquer la grille vérifiée</button><button type="button" id="binfo">Infos du chant</button><button type="button" id="btools">Tempo, mesures et tonalité</button><button type="button" id="bundo">Annuler la dernière modif</button></div></div>
+    </header>
+
+    <div class="now" id="now">
+      <div class="now-ch"><b id="nname">—</b><span id="nsub"></span></div>
+      <div class="now-mid"><div class="now-top"><span id="nbar">Mesure 1</span><span class="beats" id="nbeats"></span></div><div class="now-lyr" id="nlyr" hidden><b id="nly1"></b><span id="nly2"></span></div><div class="now-notes" id="nnotes"></div></div>
+      <div class="next"><span class="mute">Ensuite</span><b id="xname">—</b><span class="mute" id="xin"></span></div>
+    </div>
+
+    <div class="stabs" id="stabs" role="tablist" aria-label="Vues du chant">
+      <button type="button" role="tab" data-tab="grid" aria-selected="true">Grille</button>
+      <button type="button" role="tab" data-tab="lyr" aria-selected="false">Paroles</button>
+      <button type="button" role="tab" data-tab="inst" aria-selected="false">Instrument</button>
+      <button type="button" role="tab" data-tab="mix" aria-selected="false">Pistes</button>
+    </div>
+
+    <div class="panes" id="panes">
+      <div class="pane p-grid">
+        <div class="info" id="sinfo"></div>
+        <div class="vbar">
+          <button type="button" class="btn sm" id="bedit" aria-pressed="false">Corriger</button>
+          <button type="button" class="btn sm doubtb" id="bdoubt" hidden>À vérifier</button>
+          <span class="sp"></span>
+          <div class="seg" id="tview" role="group" aria-label="Vue"><button type="button" data-v="grid">Mesures</button><button type="button" data-v="tl">Onde</button></div>
         </div>
+        <div class="tools" id="tools" hidden></div>
+        <div class="tlw"><canvas id="tl" tabindex="0" aria-label="Forme d'onde, mesures et accords. Espace pour lire, flèches pour changer de mesure."></canvas></div>
+        <div class="tlh"><span>Glisse sur la forme d'onde pour créer une boucle.</span><span class="kbhint">Espace : lecture · ← → : mesures · L : boucle · Ctrl+Z : annuler</span><span class="tg"><button type="button" class="ic sm" id="tzo" aria-label="Dézoomer">−</button>Zoom<button type="button" class="ic sm" id="tzi" aria-label="Zoomer">+</button></span></div>
+        <div class="gridv" id="gridv" hidden></div>
+      </div>
+
+      <div class="pane p-lyr">
+        <div class="lyr" id="lyr" hidden>
+          <div class="seg wide" id="lymode" role="group" aria-label="Mode"><button type="button" data-m="read">Lire</button><button type="button" data-m="text">Écrire</button><button type="button" data-m="sync">Caler</button></div>
+          <div id="lyread" class="lyread"></div>
+          <div id="lytext" hidden>
+            <p class="mute sm">Une ligne par phrase chantée, une ligne vide entre les strophes. Tu peux écrire [Couplet], [Refrain], [Pré-refrain] ou [Pont] au-dessus d'une strophe.</p>
+            <div class="lyta-hd"><label class="lab" for="lyta">Texte du chant</label><button type="button" class="btn sm" id="lydict" hidden>Dicter au micro</button></div>
+            <textarea id="lyta" rows="12" spellcheck="false"></textarea>
+            <div class="acts" style="margin-top:10px"><button type="button" class="btn pri" id="lysave">Valider le texte</button><button type="button" class="btn" id="lyia" hidden>Reprendre les paroles de l'IA</button></div>
+            <p class="mute sm" style="margin:12px 0 0">N'ajoute que des paroles que tu as le droit de partager : tous les membres les voient.</p>
+          </div>
+          <div id="lysync" hidden>
+            <div class="acts"><button type="button" class="btn pri" id="lyauto">Caler automatiquement</button><button type="button" class="btn" id="lytap">Ligne suivante ↵</button></div>
+            <p class="mute sm" style="margin-top:10px">À la main : lance la lecture et touche « Ligne suivante » quand une ligne commence. Touche une ligne pour la corriger ; le calage automatique garde tes corrections.</p>
+            <ol class="lylist" id="lylist"></ol>
+            <div class="acts" style="margin-top:12px"><button type="button" class="btn sm" id="lystruct">Créer les sections</button><button type="button" class="btn sm" id="lycopy">Copier accords + paroles</button><button type="button" class="btn sm" id="lyclear">Effacer le calage</button></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="pane p-inst">
         <div class="inst">
           <div class="inst-tabs">
             <div class="seg" id="itab" role="group" aria-label="Instrument"><button type="button" data-i="piano">Piano</button><button type="button" data-i="basse">Basse</button><button type="button" data-i="guitare">Guitare</button></div>
-            <label class="tgl"><input type="checkbox" id="ioct"><span>Toutes les positions</span></label>
+            <label class="tgl"><input type="checkbox" id="ioct"><span>Toutes les notes</span></label>
+            <button type="button" class="btn sm only-desk" id="idock">Masquer</button>
           </div>
           <div class="iview" id="iview"></div>
         </div>
       </div>
-      <div class="vbar">
-        <div class="seg" id="tview" role="group" aria-label="Vue"><button type="button" data-v="tl">Timeline</button><button type="button" data-v="grid">Grille</button></div>
-        <div class="seg" id="tnota" role="group" aria-label="Affichage des accords"><button type="button" data-n="fr">FR</button><button type="button" data-n="en">EN</button><button type="button" data-n="deg">Degrés</button></div>
-        <span class="tg"><button type="button" class="ic" id="ttm" aria-label="Transposer d'un demi-ton plus bas">−</button><span class="trv" id="ttv">Transpo 0</span><button type="button" class="ic" id="ttp" aria-label="Transposer d'un demi-ton plus haut">+</button></span>
-        <label class="tgl" title="Transpose aussi l'enregistrement (qualité un peu réduite)"><input type="checkbox" id="taudio"><span>Audio aussi</span></label>
-        <label class="tgl"><input type="checkbox" id="tsimp"><span>Simplifier</span></label>
-        <button type="button" class="btn sm doubtb" id="bdoubt" hidden>Accord à vérifier suivant</button>
-        <span class="tg"><button type="button" class="ic" id="tzo" aria-label="Dézoomer">−</button>Zoom<button type="button" class="ic" id="tzi" aria-label="Zoomer">+</button></span>
-      </div>
-      <div class="tlw"><canvas id="tl" tabindex="0" aria-label="Timeline : forme d'onde, mesures et accords. Espace pour lire, flèches pour changer de mesure."></canvas></div>
-      <div class="gridv" id="gridv" hidden></div>
-      <div class="tlh"><span>Touche un accord pour le modifier. Glisse sur la forme d'onde pour créer une boucle.</span><span class="kbhint">Espace : lecture · ← → : mesures · L : boucle · Ctrl+Z : annuler</span></div>
-      <div class="editor" id="ed" hidden></div>
-      <div class="tools" id="tools"></div>
-      <div class="lyr" id="lyr" hidden>
-        <div class="ed-hd"><h3>Paroles</h3><div class="seg" id="lymode" role="group" aria-label="Mode"><button type="button" data-m="text">Texte</button><button type="button" data-m="sync">Synchroniser</button></div><button type="button" class="ic" id="lyx" aria-label="Fermer les paroles">×</button></div>
-        <div id="lytext">
-          <p class="mute sm">Colle les paroles : une ligne par phrase chantée, une ligne vide entre les strophes. Tu peux écrire [Couplet], [Refrain], [Pré-refrain] ou [Pont] au-dessus d'une strophe pour nommer la section.</p>
-          <div class="lyta-hd"><label class="lab" for="lyta">Texte du chant</label><button type="button" class="btn sm" id="lydict" hidden>Dicter au micro</button></div>
-          <textarea id="lyta" rows="12" spellcheck="false"></textarea>
-          <div class="acts" style="margin-top:10px"><button type="button" class="btn pri" id="lysave">Valider le texte</button><button type="button" class="btn" id="lyia" hidden>Reprendre les paroles de l'IA</button></div>
+
+      <div class="pane p-mix">
+        <div class="iabar" id="sia" hidden></div>
+        <div class="block">
+          <h3>Affichage des accords</h3>
+          <div class="row"><span>Notation</span><div class="seg" id="tnota" role="group" aria-label="Notation des accords"><button type="button" data-n="fr">Do Ré</button><button type="button" data-n="en">C D</button><button type="button" data-n="deg">Degrés</button></div></div>
+          <div class="row"><span id="ttv">Transposition 0</span><span class="tg"><button type="button" class="ic" id="ttm" aria-label="Transposer d'un demi-ton plus bas">−</button><button type="button" class="ic" id="ttp" aria-label="Transposer d'un demi-ton plus haut">+</button></span></div>
+          <label class="row sw"><span>Transposer aussi l'audio</span><input type="checkbox" id="taudio"></label>
+          <label class="row sw"><span>Simplifier les accords</span><input type="checkbox" id="tsimp"></label>
         </div>
-        <div id="lysync" hidden>
-          <p class="mute sm"><b>Automatique :</b> « Caler automatiquement » repère où la voix chante et place chaque ligne. <b>À la main :</b> lance la lecture et touche « Ligne suivante » (ou Entrée) quand une ligne commence. Pour corriger une ligne, touche-la dans la liste puis cale-la à la main : relance ensuite « Caler automatiquement », qui garde tes corrections et recale le reste autour.</p>
-          <div class="acts" style="justify-content:flex-start;margin:10px 0"><button type="button" class="btn pri" id="lyauto">Caler automatiquement</button><button type="button" class="btn" id="lytap">Ligne suivante ↵</button><button type="button" class="btn" id="lystruct">Créer la structure depuis les paroles</button><button type="button" class="btn" id="lycopy">Copier la fiche accords + paroles</button><button type="button" class="btn" id="lyclear">Effacer la synchro</button></div>
-          <ol class="lylist" id="lylist"></ol>
-        </div>
-        <p class="mute sm" style="margin:10px 0 0">N'ajoute que des paroles que tu as le droit de partager : elles sont visibles par toutes les personnes qui ont accès à LéviLab.</p>
       </div>
-      <div class="transport">
-        <div class="tp">
-          <button type="button" class="ic" id="tprev" aria-label="Mesure précédente"><svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9 12z" fill="currentColor"/></svg></button>
+    </div>
+
+    <div class="editor" id="ed" hidden></div>
+    <div class="aside" id="aside"></div>
+    <div class="scrim" id="scrim" hidden></div>
+
+    <div class="transport">
+      <input type="range" class="seek" id="tseek" min="0" max="1000" value="0" step="1" aria-label="Position dans le chant">
+      <div class="tp">
+        <span class="time" id="ttime">0:00 / 0:00</span>
+        <div class="tp-c">
+          <button type="button" class="ic ghost" id="tprev" aria-label="Mesure précédente"><svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9 12z" fill="currentColor"/></svg></button>
           <button type="button" class="play" id="tplay" aria-label="Lecture"><svg viewBox="0 0 24 24" id="tplayi"><path d="M7 4l13 8-13 8z" fill="currentColor"/></svg></button>
-          <button type="button" class="ic" id="tnext" aria-label="Mesure suivante"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l11-7z" fill="currentColor"/></svg></button>
-          <span class="time" id="ttime">0:00 / 0:00</span>
-          <button type="button" class="ic" id="bmore" aria-label="Plus de réglages de lecture" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M4 7h10v2H4zM17 5h2v6h-2zM4 15h4v2H4zM11 13h2v6h-2zM14 15h6v2h-6zM20 7h0" fill="currentColor"/></svg></button>
-          <div class="tp-more" id="tpmore" role="group" aria-label="Réglages de lecture">
-          <div class="tp-more-hd"><h3>Réglages de lecture</h3><button type="button" class="ic" id="bmorex" aria-label="Fermer">×</button></div>
-          <label class="tg" for="tspeed">Vitesse <select id="tspeed"><option value="0.5">50 %</option><option value="0.6">60 %</option><option value="0.7">70 %</option><option value="0.75">75 %</option><option value="0.8">80 %</option><option value="0.9">90 %</option><option value="1" selected>100 %</option><option value="1.1">110 %</option><option value="1.25">125 %</option></select></label>
-          <label class="tgl"><input type="checkbox" id="tmet"><span>Métronome</span></label>
-          <label class="tgl"><input type="checkbox" id="tsyn"><span>Accords joués</span></label>
-          <label class="tgl"><input type="checkbox" id="tloop"><span>Boucle</span></label>
-          <button type="button" class="btn sm" id="tloopbar">Boucler la mesure</button>
-          <label class="tg" for="tvol">Volume <input type="range" id="tvol" min="0" max="1" step="0.05" value="0.9"></label>
-          </div>
+          <button type="button" class="ic ghost" id="tnext" aria-label="Mesure suivante"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l11-7z" fill="currentColor"/></svg></button>
         </div>
+        <button type="button" class="ic ghost" id="bmore" aria-label="Réglages de lecture" aria-expanded="false"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h9M17 8h3M4 16h3M11 16h9"/><circle cx="15" cy="8" r="2"/><circle cx="9" cy="16" r="2"/></svg></button>
+      </div>
+      <div class="tp-more" id="tpmore" role="group" aria-label="Réglages de lecture">
+        <div class="tp-more-hd"><h3>Lecture</h3><button type="button" class="ic ghost" id="bmorex" aria-label="Fermer">×</button></div>
+        <label class="row" for="tspeed"><span>Vitesse</span><select id="tspeed"><option value="0.5">50 %</option><option value="0.6">60 %</option><option value="0.7">70 %</option><option value="0.75">75 %</option><option value="0.8">80 %</option><option value="0.9">90 %</option><option value="1" selected>100 %</option><option value="1.1">110 %</option><option value="1.25">125 %</option></select></label>
+        <label class="row sw"><span>Métronome</span><input type="checkbox" id="tmet"></label>
+        <label class="row sw"><span>Jouer les accords</span><input type="checkbox" id="tsyn"></label>
+        <label class="row sw"><span>Boucle</span><input type="checkbox" id="tloop"></label>
+        <div class="row"><span>Boucler la mesure en cours</span><button type="button" class="btn sm" id="tloopbar">Boucler</button></div>
+        <label class="row" for="tvol"><span>Volume</span><input type="range" id="tvol" min="0" max="1" step="0.05" value="0.9"></label>
       </div>
     </div>
   </div>
 </section>
 
 <section class="view" id="v-academy" hidden>
-  <div class="wrap">
+  <div class="wrap narrow">
     <h1>Academy</h1>
-    <p class="mute" style="margin-top:8px;max-width:60ch">L'espace pour apprendre un instrument en toute autonomie, à partir des chants de notre bibliothèque. Il arrive dans la prochaine version.</p>
-    <div class="acad">
-      <div class="mod" style="background:var(--d1)"><h3>Parcours piano</h3><p>Gammes, accords, renversements et main gauche, pas à pas.</p><span>En préparation</span></div>
-      <div class="mod" style="background:var(--sun)"><h3>Oreille</h3><p>Reconnaître les degrés et trouver la tonalité sans aide.</p><span>En préparation</span></div>
-      <div class="mod" style="background:var(--d4)"><h3>Grilles et degrés</h3><p>1-5-6-4, 2-5-1 et les autres, dans les 12 tonalités.</p><span>En préparation</span></div>
-      <div class="mod" style="background:var(--d5)"><h3>Défis sur nos chants</h3><p>Joue un chant de la bibliothèque et suis ta progression.</p><span>En préparation</span></div>
-    </div>
+    <p class="mute" style="margin-top:8px">Apprendre un instrument à partir de nos chants. En préparation.</p>
+    <dl class="facts">
+      <div><dt>Parcours piano</dt><dd>Gammes, accords, renversements et main gauche.</dd></div>
+      <div><dt>Oreille</dt><dd>Reconnaître les degrés et trouver la tonalité sans aide.</dd></div>
+      <div><dt>Grilles et degrés</dt><dd>1-5-6-4, 2-5-1 et les autres, dans les 12 tonalités.</dd></div>
+      <div><dt>Défis sur nos chants</dt><dd>Jouer un chant de la bibliothèque et suivre sa progression.</dd></div>
+    </dl>
   </div>
 </section>
 </main>
 
-<nav class="tabbar" aria-label="Sections"><a href="#bibliotheque" data-v="bibliotheque"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h4v16H3zM9 4h4v16H9zM15.2 5.1l3.9-1 3.9 15.4-3.9 1z" fill="currentColor"/></svg>Bibliothèque</a><a href="#importer" data-v="importer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l5.5 5.5h-3.5V15h-4V8.5H6.5zM3 14h2.5v4.5h13V14H21v7H3z" fill="currentColor"/></svg>Importer</a><a href="#studio" data-v="studio"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 10h2.5v4H2zM6 7h2.5v10H6zM10 3h2.5v18H10zM14 6h2.5v12H14zM18 9h2.5v6H18z" fill="currentColor"/></svg>Studio</a><a href="#academy" data-v="academy"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3L1 9l11 6 9-4.9V17h2V9zM5 13.2v3.3L12 20l7-3.5v-3.3L12 17z" fill="currentColor"/></svg>Academy</a></nav>
-<div class="scrim" id="scrim" hidden></div>
+<nav class="tabbar" aria-label="Sections"><a href="#bibliotheque" data-v="bibliotheque"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg>Chants</a><a href="#importer" data-v="importer"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Ajouter</a><a href="#academy" data-v="academy"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 9.5L12 5l9.5 4.5L12 14zM6.5 11.5V16c3 2.2 8 2.2 11 0v-4.500"/></svg>Academy</a></nav>
 <div class="sheet" id="sheet" hidden></div>
-<div class="loading" id="loading" hidden><div class="eq" aria-hidden="true"><i style="background:var(--d1)"></i><i style="background:var(--d2);animation-delay:.15s"></i><i style="background:var(--sun);animation-delay:.3s"></i><i style="background:var(--d4);animation-delay:.45s"></i><i style="background:var(--d5);animation-delay:.6s"></i></div><span id="loadmsg">Chargement…</span></div>
+<div class="loading" id="loading" hidden><div class="spin" aria-hidden="true"></div><span id="loadmsg">Chargement…</span></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script src="vendor/supabase.js"></script>
-<script src="config.js?v=20261130a"></script>
-<script src="cloud.js?v=20261130a"></script>
-<script src="worker.js?v=20261130a"></script>
-<script src="score.js?v=20261130a"></script>
-<script src="app.js?v=20261130a"></script>
+<script src="config.js?v=20261130c"></script>
+<script src="cloud.js?v=20261130c"></script>
+<script src="worker.js?v=20261130c"></script>
+<script src="score.js?v=20261130c"></script>
+<script src="app.js?v=20261130c"></script>
 </body>
 </html>
