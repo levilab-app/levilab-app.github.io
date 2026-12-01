@@ -37,7 +37,7 @@ const PEAKRATE = 100;
 // même numéro de version que dans index.html, sinon le navigateur peut garder un ancien moteur
 const WORKERJS = (() => { const t = document.querySelector('script[src^="worker.js"]'); return t ? t.getAttribute('src') : 'worker.js'; })();
 
-const PF = { view:'grid', nota:'fr', zoom:90, speed:1, met:false, syn:false, simp:false, inst:'piano', oct:false, vol:0.9, dock:true, lab:'note', dcol:true, abc:'fr', metv:0.7, mets:'clic', meta:true, metb:1, metf:true, metseul:false, count:0, tr:false, tra:0.6, trz:1, trs:0.05, trn:2 };
+const PF = { view:'grid', nota:'fr', zoom:90, speed:1, met:false, syn:false, simp:false, inst:'piano', oct:false, vol:0.9, dock:true, lab:'note', dcol:true, abc:'fr', metv:0.7, mets:'clic', meta:true, metb:1, metf:true, metseul:false, count:0, tr:false, tra:0.6, trz:1, trs:0.05, trn:2, jp:true, jb:true, jg:false, vp:0.7, vb:0.75, vg:0.7, sty:'plaque' };
 try { const l = JSON.parse(localStorage.getItem('levilab-prefs') || '{}'); if (l && typeof l === 'object') Object.keys(PF).forEach(k => { if (typeof l[k] === typeof PF[k]) PF[k] = l[k]; }); } catch (e) {}
 if (!['fr','en','deg'].includes(PF.nota)) PF.nota = 'fr';
 PF.abc = PF.nota === 'deg' ? (PF.abc === 'en' ? 'en' : 'fr') : PF.nota;
@@ -46,6 +46,7 @@ if (!['tl','grid'].includes(PF.view)) PF.view = 'grid';
 if (!['note','doigt','deg'].includes(PF.lab)) PF.lab = 'note';
 if (!['clic','bois','charley','cloche'].includes(PF.mets)) PF.mets = 'clic';
 if (![1,2,3,4].includes(PF.metb)) PF.metb = 1;
+if (!['plaque','arpege','rythme'].includes(PF.sty)) PF.sty = 'plaque';
 if (![0,1,2].includes(PF.count)) PF.count = 0;
 PF.speed = clamp(PF.speed, 0.4, 1.3); PF.tra = clamp(PF.tra, 0.4, 1.2); PF.trz = clamp(PF.trz, 0.5, 1.3); if (![0.02,0.05,0.1].includes(PF.trs)) PF.trs = 0.05; if (![1,2,4].includes(PF.trn)) PF.trn = 2;
 const SECNAMES = ['Intro','Couplet','Pré-refrain','Refrain','Pont','Instrumental','Fin'];
@@ -139,26 +140,59 @@ function ac() {
     const comp = actx.createDynamicsCompressor();
     master = actx.createGain(); master.gain.value = 0.5;
     master.connect(comp); comp.connect(actx.destination);
-    LVSon.init(actx); LVSon.metVol(PF.metv);
+    LVSon.init(actx); LVSon.metVol(PF.metv); [['piano', 'vp'], ['basse', 'vb'], ['guitare', 'vg']].forEach(([i, v]) => LVSon.vol(i, PF[v]));
   }
   if (actx.state === 'suspended') actx.resume().catch(() => {});
   return actx;
 }
-function tone(m, t, dur, vel) {
-  const f = 440 * Math.pow(2, (m - 69 + ((W && W.tuning) || 0) / 100) / 12), g = actx.createGain(), lp = actx.createBiquadFilter(), o1 = actx.createOscillator(), o2 = actx.createOscillator(), g2 = actx.createGain();
-  lp.type = 'lowpass'; lp.frequency.value = Math.min(5000, f * 6);
-  o1.type = 'triangle'; o1.frequency.value = f; o2.type = 'sine'; o2.frequency.value = f * 2; g2.gain.value = 0.22;
-  o1.connect(lp); o2.connect(g2); g2.connect(lp); lp.connect(g); g.connect(master);
-  const pk = vel * 0.35, d = Math.max(0.35, dur), end = t + d + 0.35;
-  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(pk, t + 0.01);
-  g.gain.exponentialRampToValueAtTime(pk * 0.4, t + 0.3); g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.3);
-  o1.start(t); o2.start(t); o1.stop(end); o2.stop(end);
+const cents = () => (W && W.tuning) || 0;
+const bassMidi = c => { let b = 36 + bassPc(c); if (b < 40) b += 12; return b - 12 < 28 ? b : b - 12; }; // vraie basse : du Mi grave (28) au Ré♯
+// notes de la guitare, corde par corde (grave vers aigu) : la position affichée à l'écran
+function guitarNotes(c) {
+  const sh = guitarShapes((c.r + TR + 120) % 12, cq(c), bassPc(c))[0];
+  return sh ? sh.fr.map((f, i) => f < 0 ? -1 : GT[i] + f).filter(m => m > 0) : voice(cpcs(c), null);
+}
+function strum(c, t, dur, vel, up, mute) { let n = guitarNotes(c); if (up) n = n.slice(-4).reverse(); n.forEach((m, i) => LVSon.play('guitare', m, t + i * (up ? 0.009 : 0.013), dur, vel * (up ? 0.75 : 1) * (1 - i * 0.02), cents(), mute)); }
+// ce que jouent les instruments sur le temps k : accord plaqué, arpège ou rythme
+const GRY = { 4: [[[0, 1]], [[0, 0.85], [0.5, -0.6]], [[0.5, -0.7]], [[0, 0.85], [0.5, -0.6]]], 3: [[[0, 1]], [[0, 0.75], [0.5, -0.55]], [[0, 0.75], [0.5, -0.55]]], 6: [[[0, 1]], [], [[0, -0.5]], [[0, 0.85]], [], [[0, -0.55]]], 2: [[[0, 1]], [[0, 0.8], [0.5, -0.55]]] };
+function playBeat(k, at, rate) {
+  const ci = cAtBeat(k), c = ci >= 0 ? W.chords[ci] : null; if (!c || c.q === 'N') return;
+  const first = c.b === k, p = k >= W.down ? posOf(k) : 0, bar0 = p === 0, bl = (k + 1 < W.beats.length ? bt(k + 1) - bt(k) : 60 / W.bpm) / rate, T = o => at(bt(k)) + o * bl, left = (bt(c.e) - bt(k)) / rate;
+  const toBar = (W.bpb - p) * bl, hold = Math.min(left, toBar), st = PF.sty, tu = cents();
+  if (first || !SCH.pv) SCH.pv = voice(cpcs(c), SCH.pv); const v = SCH.pv;
+  if (PF.jp) {
+    if (st === 'plaque') { if (first || bar0) v.forEach((m, i) => LVSon.play('piano', m, T(0) + i * 0.004, hold, first ? 0.62 : 0.5, tu)); }
+    else if (st === 'arpege') { const seq = v.concat([v[0] + 12]), n = (k - c.b) * 2; [0, 1].forEach(j => { const q = (n + j) % (2 * seq.length - 2), m = seq[q < seq.length ? q : 2 * seq.length - 2 - q]; LVSon.play('piano', m, T(j * 0.5), Math.min(left - j * 0.5 * bl, bl * 1.6), j ? 0.46 : 0.58, tu); }); }
+    else { if (first || p % 2 === 0) v.forEach(m => LVSon.play('piano', m, T(0), Math.min(left, bl * 0.9), bar0 || first ? 0.6 : 0.48, tu)); if (p % 2 === 1 && left > bl * 0.6 && W.bpb !== 6) v.slice(1).forEach(m => LVSon.play('piano', m, T(0.5), bl * 0.35, 0.36, tu)); }
+  }
+  if (PF.jg) {
+    if (st === 'plaque') { if (first || bar0) strum(c, T(0), hold, 0.62, false); }
+    else if (st === 'arpege') { const g = guitarNotes(c), hi = g.slice(-3), seq = [g[0], hi[0], hi[1] || hi[0], hi[2] || hi[0], hi[1] || hi[0], hi[0]], n = (k - c.b) * 2; [0, 1].forEach(j => LVSon.play('guitare', n + j === 0 || (bar0 && j === 0) ? seq[0] : seq[1 + (n + j - 1) % 5], T(j * 0.5), Math.min(left - j * 0.5 * bl, bl * 2), j ? 0.5 : 0.64, tu)); }
+    else { const pat = GRY[W.bpb] || GRY[4], hits = pat[p % pat.length]; hits.forEach(([o, f]) => { if (left > o * bl) strum(c, T(o), Math.min(left - o * bl, bl * 0.95), Math.abs(f) * 0.62, f < 0); }); if (first && !hits.some(h => h[0] === 0)) strum(c, T(0), Math.min(left, bl * 0.5), 0.55, false); }
+  }
+  if (PF.jb) {
+    const b = bassMidi(c), fifth = c.bs == null && Q[cq(c)].includes(7) ? (b + 7 <= 47 ? b + 7 : b - 5) : b;
+    if (st === 'plaque') { if (first || bar0) LVSon.play('basse', b, T(0), hold * 0.96, 0.72, tu); }
+    else if (st === 'arpege') { if (first || bar0) LVSon.play('basse', b, T(0), Math.min(hold, bl * 1.9), 0.72, tu); else if (W.bpb > 2 && p === Math.floor(W.bpb / 2)) LVSon.play('basse', fifth, T(0), Math.min(left, bl * 1.6), 0.6, tu); }
+    else { if (first || bar0) LVSon.play('basse', b, T(0), Math.min(left, bl * 0.95), 0.76, tu); else if (p === Math.floor(W.bpb / 2) && W.bpb > 2) LVSon.play('basse', b, T(0), Math.min(left, bl * 0.9), 0.66, tu); if (p % 2 === 1 && W.bpb !== 6 && left > bl * 0.6) LVSon.play('basse', p === W.bpb - 1 ? fifth : b, T(0.5), bl * 0.42, 0.5, tu); }
+  }
 }
 function hearChord(c) {
   if (!c || c.q === 'N') return;
-  ac(); const t = actx.currentTime + 0.02, v = voice(cpcs(c), null);
-  v.forEach(m => tone(m, t, 1.3, 0.42));
-  let b = 36 + bassPc(c); if (b < 40) b += 12; tone(b, t, 1.3, 0.55);
+  ac(); const t = actx.currentTime + 0.03, tu = cents(), any = PF.jp || PF.jg || PF.jb;
+  if (PF.jp || !any) voice(cpcs(c), null).forEach((m, i) => LVSon.play('piano', m, t + i * 0.004, 1.5, 0.6, tu));
+  if (PF.jg) strum(c, t, 1.5, 0.6, false);
+  if (PF.jb || !any) LVSon.play('basse', bassMidi(c), t, 1.4, 0.7, tu);
+}
+// prépare les notes du chant par petits morceaux, quand le navigateur est libre
+let WARM = 0;
+function warmNotes() {
+  if (!W || !actx || !PF.syn) return;
+  const me = ++WARM, todo = new Map(), add = (i, m) => todo.set(i + m, [i, m]); let pv = null;
+  W.chords.forEach(c => { if (c.q === 'N') return; pv = voice(cpcs(c), pv); if (PF.jp) { pv.forEach(m => add('piano', m)); add('piano', pv[0] + 12); } if (PF.jb) { const b = bassMidi(c); add('basse', b); add('basse', b + 7 <= 47 ? b + 7 : b - 5); } if (PF.jg) guitarNotes(c).forEach(m => add('guitare', m)); });
+  const list = Array.from(todo.values()), idle = window.requestIdleCallback ? f => requestIdleCallback(f, { timeout: 400 }) : f => setTimeout(f, 30);
+  const step = () => { if (me !== WARM) return; while (list.length) { const [i, m] = list.shift(); if (LVSon.warm(i, m)) break; } if (list.length) idle(step); };
+  idle(step);
 }
 
 /* ---------- repères de temps ---------- */
@@ -197,7 +231,7 @@ const LOOP = { on: false, a: 0, b: 0, in: false };
 const NOW = { ci: -2, bi: -1, li: -2, ln: -2 };
 const IV = { prev: null, keys: null };
 const SCH = { last: -1, mt: -1, pv: null };
-function schReset(t) { SCH.last = W ? bIdx(t) - 1 : -1; SCH.mt = t - 0.03; SCH.pv = null; SCH.off = null; LVSon.cancel(); }
+function schReset(t) { SCH.last = W ? bIdx(t) - 1 : -1; SCH.mt = t - 0.03; SCH.pv = null; SCH.off = null; LVSon.hush(); }
 const tl = $('#tl'), g = tl.getContext('2d');
 
 // canOwn : supprimer, lancer l'IA (la personne qui a ajouté le chant, ou l'admin) ; canWrite : corriger, vérifier, enregistrer
@@ -895,13 +929,13 @@ function togglePlay() {
   if (audio.paused) {
     ac();
     if (audio.ended || audio.currentTime >= durOf() - 0.1) audio.currentTime = LOOP.on ? LOOP.a : 0;
-    trainStart();
+    trainStart(); warmNotes();
     if (PF.count) return countIn();
     startPlay();
   } else audio.pause();
 }
 audio.addEventListener('play', setPlayIcon);
-audio.addEventListener('pause', () => { setPlayIcon(); if (!CNT) LVSon.cancel(); });
+audio.addEventListener('pause', () => { setPlayIcon(); if (!CNT) LVSon.hush(); });
 audio.addEventListener('ended', () => { setPlayIcon(); TL.need = true; });
 audio.addEventListener('loadedmetadata', () => { if (W && !W.dur && isFinite(audio.duration)) { W.dur = audio.duration; renderHead(); } });
 function startPlay() { schReset(audio.currentTime || 0); audio.play().then(() => { UNLOCK = true; }, () => toast('Lecture impossible pour ce fichier.')); }
@@ -970,15 +1004,7 @@ function schedRun() {
   for (let k = SCH.last + 1; k < b.length && b[k] <= now + look && b[k] < stopAt; k++) {
     SCH.last = k;
     if (b[k] < now - 0.04) continue;
-    const tc = at(b[k]);
-    if (PF.syn) {
-      const ci = cStartAt(k);
-      if (ci >= 0 && W.chords[ci].q !== 'N') {
-        const c = W.chords[ci], dur = (bt(c.e) - bt(c.b)) / rate, v = voice(cpcs(c), SCH.pv);
-        SCH.pv = v; v.forEach(m => tone(m, tc, dur, 0.3));
-        let bm = 36 + bassPc(c); if (bm < 40) bm += 12; tone(bm, tc, dur, 0.5);
-      }
-    }
+    if (PF.syn) playBeat(k, at, rate);
   }
 }
 setInterval(schedRun, 30);
@@ -2053,7 +2079,7 @@ function renderStudio() {
 
 /* ---------- contrôles ---------- */
 function syncControls() {
-  syncMet(); $('#tmet').checked = PF.met; $('#tsyn').checked = PF.syn; $('#tsimp').checked = PF.simp; $('#tdcol').checked = PF.dcol; { const bd = $('#bdeg'); bd.setAttribute('aria-pressed', String(PF.nota === 'deg')); bd.classList.toggle('on', PF.nota === 'deg'); } $('#tvol').value = PF.vol; loopChanged();
+  syncMet(); $('#tmet').checked = PF.met; syncSyn(); $('#tsimp').checked = PF.simp; $('#tdcol').checked = PF.dcol; { const bd = $('#bdeg'); bd.setAttribute('aria-pressed', String(PF.nota === 'deg')); bd.classList.toggle('on', PF.nota === 'deg'); } $('#tvol').value = PF.vol; loopChanged();
   $$('#tnota button').forEach(b => b.classList.toggle('on', b.dataset.n === PF.nota));
   $$('#tview button').forEach(b => b.classList.toggle('on', b.dataset.v === PF.view));
   $('.tlw').hidden = PF.view !== 'tl'; $('.tlh').hidden = PF.view !== 'tl';
@@ -2082,7 +2108,19 @@ $('#tmetv').addEventListener('change', testClick);
 $('#ttr').addEventListener('change', e => { PF.tr = e.target.checked; TRN.done = false; TRN.rep = 0; if (W) TRN.bar = barOf(bIdx(audio.currentTime || 0)); setSpeed(PF.tr ? PF.tra : 1); syncMet(); if (PF.tr) toast(LOOP.on ? 'Le tempo montera à chaque palier de la boucle.' : 'Sans boucle, le tempo monte toutes les 8 mesures. Boucle un passage pour le répéter.', 4500); });
 $('#ttra').addEventListener('input', e => { PF.tra = Math.min(+e.target.value, PF.trz - 0.05); TRN.done = false; if (PF.tr) setSpeed(PF.tra); savePF(); syncMet(); });
 $('#ttrz').addEventListener('input', e => { PF.trz = Math.max(+e.target.value, PF.tra + 0.05); TRN.done = false; savePF(); syncMet(); });
-$('#tsyn').addEventListener('change', e => { PF.syn = e.target.checked; if (PF.syn) ac(); savePF(); });
+$('#tsyn').addEventListener('change', e => { PF.syn = e.target.checked; if (PF.syn) { ac(); if (!PF.jp && !PF.jb && !PF.jg) PF.jp = true; warmNotes(); } savePF(); syncSyn(); schReset(audio.currentTime || 0); });
+function syncSyn() {
+  $('#synbox').hidden = !PF.syn; $('#tsyn').checked = PF.syn;
+  [['piano', 'jp', 'vp'], ['basse', 'jb', 'vb'], ['guitare', 'jg', 'vg']].forEach(([i, j, v]) => { $('#j' + i).checked = PF[j]; $('#v' + i).value = PF[v]; $('#v' + i).disabled = !PF[j]; LVSon.vol(i, PF[v]); });
+  $$('#tsty button').forEach(b => { const on = b.dataset.v2 === PF.sty; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+}
+const hearNow = () => { if (!W || !audio.paused) return; const ci = cAtBeat(bIdx(cur())), c = ci >= 0 && W.chords[ci].q !== 'N' ? W.chords[ci] : W.chords.find(x => x.q !== 'N'); if (c) { LVSon.hush(); hearChord(c); } };
+[['piano', 'jp', 'vp'], ['basse', 'jb', 'vb'], ['guitare', 'jg', 'vg']].forEach(([i, j, v]) => {
+  $('#j' + i).addEventListener('change', e => { PF[j] = e.target.checked; savePF(); syncSyn(); ac(); warmNotes(); if (PF[j]) hearNow(); });
+  $('#v' + i).addEventListener('input', e => { PF[v] = +e.target.value; LVSon.vol(i, PF[v]); savePF(); });
+  $('#v' + i).addEventListener('change', hearNow);
+});
+$('#tsty').addEventListener('click', e => { const b = e.target.closest('[data-v2]'); if (b) { PF.sty = b.dataset.v2; savePF(); syncSyn(); schReset(audio.currentTime || 0); } });
 $('#tdcol').addEventListener('change', e => { PF.dcol = e.target.checked; savePF(); refreshAll(); });
 $('#bdeg').addEventListener('click', () => setNota(PF.nota === 'deg' ? PF.abc : 'deg'));
 function setNota(n) { PF.nota = n; if (n !== 'deg') PF.abc = n; savePF(); syncControls(); refreshAll(); }

@@ -301,6 +301,8 @@ input[type=range]{accent-color:var(--acc)}
 .count span{font-size:18px;font-weight:600;padding:4px 14px;border-radius:99px;background:var(--bg)}
 .subset{margin:0 0 6px;padding-left:14px;border-left:3px solid var(--accbg)}
 .tp-more .row{gap:10px;min-height:50px}.tp-more .row input[type=range]{flex:0 1 150px;min-width:90px}.tp-more .row>span:first-child{flex:1}
+.subset .tgl{min-width:96px}.subset .tgl span{width:100%;justify-content:center}.subset .row:has(.tgl) input[type=range]{flex:1 1 auto}
+.tp-more input:disabled{opacity:.4}
 .val{min-width:52px;text-align:right;font-variant-numeric:tabular-nums}
 .row.col{flex-direction:column;align-items:stretch;justify-content:center;padding:8px 0;gap:6px!important}.row.col>span{flex:none!important}
 .tp-more .seg button{padding:0 10px}
