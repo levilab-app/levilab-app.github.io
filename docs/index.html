@@ -119,7 +119,7 @@
         </div>
         <div class="tools" id="tools" hidden></div>
         <div class="tlw"><canvas id="tl" tabindex="0" aria-label="Forme d'onde, mesures et accords. Espace pour lire, flèches pour changer de mesure."></canvas></div>
-        <div class="tlh"><span>Glisse sur la forme d'onde pour créer une boucle.</span><span class="kbhint">Espace : lecture · ← → : mesures · L : boucle · Ctrl+Z : annuler</span><span class="tg"><button type="button" class="ic sm" id="tzo" aria-label="Dézoomer">−</button>Zoom<button type="button" class="ic sm" id="tzi" aria-label="Zoomer">+</button></span></div>
+        <div class="tlh"><span>Glisse pour te déplacer, pince pour zoomer. Boucle : le bouton du lecteur, puis ses deux poignées.</span><span class="kbhint">Espace : lecture · ← → : mesures · L : boucle · Ctrl+Z : annuler</span><span class="tg"><button type="button" class="ic sm" id="tzo" aria-label="Dézoomer">−</button>Zoom<button type="button" class="ic sm" id="tzi" aria-label="Zoomer">+</button></span></div>
         <div class="gridv" id="gridv" hidden></div>
       </div>
 
@@ -173,7 +173,7 @@
     <div class="scrim" id="scrim" hidden></div>
 
     <div class="transport">
-      <input type="range" class="seek" id="tseek" min="0" max="1000" value="0" step="1" aria-label="Position dans le chant">
+      <div class="mini" id="mini"><output class="mbub" id="mbub" hidden></output><canvas id="minic" aria-hidden="true"></canvas><input type="range" class="seek" id="tseek" min="0" max="1000" value="0" step="1" aria-label="Position dans le chant"></div>
       <div class="tp">
         <span class="time" id="ttime">0:00 / 0:00</span>
         <div class="tp-c">
@@ -181,7 +181,8 @@
           <button type="button" class="play" id="tplay" aria-label="Lecture"><svg viewBox="0 0 24 24" id="tplayi"><path d="M7 4l13 8-13 8z" fill="currentColor"/></svg></button>
           <button type="button" class="ic ghost" id="tnext" aria-label="Mesure suivante"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l11-7z" fill="currentColor"/></svg></button>
         </div>
-        <button type="button" class="ic ghost" id="bmore" aria-label="Réglages de lecture" aria-expanded="false"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h9M17 8h3M4 16h3M11 16h9"/><circle cx="15" cy="8" r="2"/><circle cx="9" cy="16" r="2"/></svg></button>
+        <div class="tp-r"><button type="button" class="ic ghost" id="bloop" aria-pressed="false" aria-label="Boucle" title="Boucler la section ou la mesure en cours"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12V9a3 3 0 0 1 3-3h12l-3-3M20 12v3a3 3 0 0 1-3 3H5l3 3"/></svg></button>
+        <button type="button" class="ic ghost" id="bmore" aria-label="Réglages de lecture" aria-expanded="false"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h9M17 8h3M4 16h3M11 16h9"/><circle cx="15" cy="8" r="2"/><circle cx="9" cy="16" r="2"/></svg></button></div>
       </div>
       <div class="tp-more" id="tpmore" role="group" aria-label="Réglages de lecture">
         <div class="tp-more-hd"><h3>Lecture</h3><button type="button" class="ic ghost" id="bmorex" aria-label="Fermer">×</button></div>
