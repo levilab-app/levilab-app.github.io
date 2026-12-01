@@ -127,16 +127,27 @@ function voice(pcs, prev) {
 }
 
 /* ---------- son ---------- */
-const audio = new Audio();
+// deux lecteurs derrière la même façade : le fichier d'origine (<audio>), ou le mixeur des pistes séparées (Web Audio)
+const el = new Audio(), MX = LVMix;
+const audio = {
+  get currentTime() { return MX.on ? MX.time() : el.currentTime; }, set currentTime(t) { if (MX.on) MX.seek(t); else el.currentTime = t; },
+  get paused() { return MX.on ? !MX.playing : el.paused; }, get ended() { return MX.on ? !MX.playing && MX.time() >= MX.dur - 0.05 : el.ended; },
+  get duration() { return el.duration; }, get src() { return el.src; }, set src(u) { el.src = u; },
+  get playbackRate() { return PF.speed; }, set playbackRate(v) { el.playbackRate = v; MX.setRate(v); },
+  set volume(v) { el.volume = v; MX.setVol(v); }, set muted(v) { el.muted = v; MX.setMuted(v); },
+  play() { return MX.on ? MX.play() : el.play(); }, pause() { if (MX.on) MX.pause(); else el.pause(); },
+  addEventListener(...a) { el.addEventListener(...a); },
+};
 const cur = () => SCR.on ? SCR.t : audio.currentTime || 0; // position affichée : celle du doigt pendant un déplacement
 const durOf = () => (W && (W.dur || W.beats[W.beats.length - 1])) || (isFinite(audio.duration) ? audio.duration : 0) || 0;
-audio.preload = 'auto';
-try { audio.preservesPitch = true; audio.mozPreservesPitch = true; audio.webkitPreservesPitch = true; } catch (e) {}
+el.preload = 'auto';
+try { el.preservesPitch = true; el.mozPreservesPitch = true; el.webkitPreservesPitch = true; } catch (e) {}
 let actx = null, master = null;
 function ac() {
   if (!actx) {
     const A = window.AudioContext || window.webkitAudioContext;
     actx = new A();
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {} // iPhone : jouer même en mode silencieux
     const comp = actx.createDynamicsCompressor();
     master = actx.createGain(); master.gain.value = 0.5;
     master.connect(comp); comp.connect(actx.destination);
@@ -934,8 +945,8 @@ function togglePlay() {
     startPlay();
   } else audio.pause();
 }
-audio.addEventListener('play', setPlayIcon);
-audio.addEventListener('pause', () => { setPlayIcon(); if (!CNT) LVSon.hush(); });
+audio.addEventListener('play', () => { if (!SWAP) setPlayIcon(); });
+audio.addEventListener('pause', () => { if (SWAP) return; setPlayIcon(); if (!CNT) LVSon.hush(); });
 audio.addEventListener('ended', () => { setPlayIcon(); TL.need = true; });
 audio.addEventListener('loadedmetadata', () => { if (W && !W.dur && isFinite(audio.duration)) { W.dur = audio.duration; renderHead(); } });
 function startPlay() { schReset(audio.currentTime || 0); audio.play().then(() => { UNLOCK = true; }, () => toast('Lecture impossible pour ce fichier.')); }
@@ -944,7 +955,7 @@ let CNT = null, UNLOCK = false;
 function countIn() {
   const c = ac(), k = barStart(bIdx(audio.currentTime || 0)), t0 = Math.max(0, bt(k));
   try { audio.currentTime = t0; } catch (e) {}
-  if (!UNLOCK) { // iPhone : la lecture doit être autorisée pendant le toucher
+  if (!UNLOCK && !MX.on) { // iPhone : la lecture doit être autorisée pendant le toucher
     audio.muted = true;
     audio.play().then(() => { UNLOCK = true; if (CNT) { audio.pause(); try { audio.currentTime = t0; } catch (e) {} } applyMute(); }, () => applyMute());
   }
@@ -1015,6 +1026,7 @@ $('#tseek').addEventListener('change', e => { SEEKING = false; lastTime = -1; if
 function loopCheck() {
   if (!LOOP.on || LOOP.b <= LOOP.a || audio.paused || SCR.on) return;
   const t = audio.currentTime;
+  if (MX.on) { LOOP.in = t >= LOOP.a - 0.05 && t < LOOP.b; return; } // le mixeur boucle lui-même, à l'échantillon près
   if (t >= LOOP.b - 0.01) { if (LOOP.in) { audio.currentTime = LOOP.a; trainTick(); schReset(LOOP.a); glide(); } }
   else LOOP.in = t >= LOOP.a - 0.05;
 }
@@ -1023,7 +1035,7 @@ let lastFrame = 0;
 function frame(ts) {
   const dt = Math.min(0.034, Math.max(0.001, (ts - lastFrame) / 1000 || 0.016)); lastFrame = ts;
   if (W && !$('#v-studio').hidden) {
-    loopCheck(); moveView(dt); countShow();
+    loopCheck(); moveView(dt); countShow(); mixMeters();
     if ((!audio.paused || TL.need) && tlShown()) { draw(); TL.need = false; }
     drawMini();
     updateNow(false);
@@ -1045,7 +1057,7 @@ function loopBar(k0, k1) { const s = barStart(k0); loopBeats(s, Math.max(s + 1, 
 function loopBeats(a, z) { setLoop(bt(a), bt(z)); seek(LOOP.a); }
 function setLoop(a, b) { a = Math.max(0, a); b = Math.min(b, durOf() || b); LOOP.a = a; LOOP.b = b; LOOP.on = b > a; LOOP.in = false; loopChanged(); }
 function loopOff() { LOOP.on = false; loopChanged(); }
-function loopChanged() { $('#tloop').checked = LOOP.on; $('#bloop').setAttribute('aria-pressed', String(LOOP.on)); TL.need = MINI.need = true; markLoopBars(); }
+function loopChanged() { MX.setLoop(LOOP.on && LOOP.b > LOOP.a, LOOP.a, LOOP.b); $('#tloop').checked = LOOP.on; $('#bloop').setAttribute('aria-pressed', String(LOOP.on)); TL.need = MINI.need = true; markLoopBars(); }
 function loopName() { const a = barOf(nearestBeat(LOOP.a)) || 1, z = Math.max(a, barOf(nearestBeat(LOOP.b) - 1) || 1); return a === z ? `mesure ${a}` : `mesures ${a} à ${z}`; }
 // un seul geste : la section où l'on est, ou la mesure si le chant n'est pas découpé
 function loopHere() {
@@ -2159,8 +2171,8 @@ let SHIFTING = false;
 async function applyAudioShift() {
   if (!W) return;
   const want = $('#taudio').checked && TR !== 0;
-  if (want && W.track !== 'original') { W.track = 'original'; renderIA(); toast("La transposition de l'audio ne marche que sur la piste originale : retour à l'original.", 3500); }
-  if (!want) { setAudioSrc(trackUrl()); return; }
+  MX.setSemi(want ? TR : 0); if (MX.on) return; // le mixeur transpose en direct
+  if (!want) { setAudioSrc(W.url); return; }
   W.shift = W.shift || {};
   if (W.shift[TR]) { setAudioSrc(W.shift[TR]); return; }
   if (SHIFTING) return;
@@ -2340,7 +2352,7 @@ async function doDelete() {
   showLoading('Suppression…');
   try {
     await LV.deleteSong(W.id, W.uid);
-    audio.pause(); clearTimeout(IA.timer); dropMedia(W); W = null;
+    audio.pause(); MX.free(); clearTimeout(IA.timer); dropMedia(W); W = null;
     toast('Chant supprimé'); location.hash = 'bibliotheque'; renderStudio(); fetchLib(true);
   } catch (e) { toast(e && e.u ? e.u : 'La suppression a échoué.'); } finally { hideLoading(); }
 }
@@ -2372,9 +2384,9 @@ async function setWorking(song, blob) {
   $('#taudio').checked = false; LY.ptr = 0; LY.sel = -1; LY.tap = LY.more = false; LY.stop = null; LY.mode = 'read'; ED.all = null; ED.more = false; ED.on = null; $('#tools').hidden = true; setMenu(false);
   if (!Array.isArray(song.sections)) song.sections = [];
   W = song; W.file = W.file || blob; W.url = URL.createObjectURL(blob);
-  W.shift = {}; W.stems = {}; W.stemBlob = {}; W.track = 'original';
+  W.shift = {}; W.stems = {}; W.stemBlob = {}; W.mx = null; MX.free(); MX.setSemi(0);
   audio.src = W.url; audio.playbackRate = PF.speed; audio.volume = PF.vol;
-  try { audio.preservesPitch = true; } catch (e) {}
+  try { el.preservesPitch = true; } catch (e) {}
   UNDO = []; REDO = []; PEND = null; SECM = null; TL.sel = -1; TL.view = 0; TL.ez = null; TL.over = TL.ov = 0; TL.hold = false; SCR.on = false; SCR.mode = ''; PD = MD = null; TL.pps = (innerWidth < 640 && PF.zoom === 90) ? 55 : PF.zoom; LOOP.on = LOOP.in = false; LOOP.a = LOOP.b = 0; MINI.need = true; TR = 0;
   NOW.ci = -2; NOW.bi = -1; IV.prev = null; countStop(); SCH.last = -1; SCH.mt = -1; SCH.pv = null; LVSon.cancel(); if (PF.tr && TRN.done) { TRN.done = false; PF.speed = PF.tra; }
   if (!W.peaks) { try { const ab = await blob.arrayBuffer(); const buf = await ac().decodeAudioData(ab); W.peaks = peaksOf(buf); if (!W.dur) W.dur = buf.duration; } catch (e) {} }
@@ -2556,7 +2568,6 @@ async function autoStems(S) {
 /* ---------- analyse IA (voix / musique / paroles) ---------- */
 const IA = { timer: null };
 const IASTEP = { telechargement: "Récupération de l'audio", separation: 'Séparation de la voix et de la musique', accords: 'Écoute des temps et des accords', paroles: 'Écriture des paroles', envoi: 'Envoi des pistes' };
-const TRACKS = [['original', 'Original'], ['musique', 'Musique'], ['voix', 'Voix']];
 function iaState(ia) {
   if (!ia || typeof ia !== 'object') return '';
   const e = ia.etat;
@@ -2571,21 +2582,72 @@ async function stemBlob(S, t) {
   S.stemBlob[t] = b; S.stems[t] = URL.createObjectURL(b);
   return b;
 }
-function trackUrl() { if (!W) return ''; return (W.track !== 'original' && W.stems[W.track]) || W.url; }
-async function setTrack(t) {
-  if (!W || t === W.track) return;
-  const S = W;
-  if (t !== 'original') {
-    if (!hasStem(S, t)) return;
-    if ($('#taudio').checked) { $('#taudio').checked = false; toast("La transposition de l'audio ne marche que sur la piste originale.", 3500); }
-    if (!S.stems[t]) {
-      showLoading('Chargement de la piste…');
-      try { await stemBlob(S, t); } catch (e) { toast(e && e.u ? e.u : 'Piste introuvable.'); return; } finally { hideLoading(); }
-      if (W !== S) return;
+/* ---------- mixeur ---------- */
+let SWAP = false; // passage d'un lecteur à l'autre : pas d'effet de pause
+const MIXN = { voix: ['Voix', 's2'], batterie: ['Batterie', 's3'], basse: ['Basse', 's1'], autres: ['Autres instruments', 's4'], musique: ['Musique', 's4'] };
+const mixTracks = S => hasStems(S) && hasStem(S, 'voix') ? ['voix', 'batterie', 'basse', 'autres'] : hasStem(S, 'voix') && hasStem(S, 'musique') ? ['voix', 'musique'] : [];
+const MIXP = [['orig', 'Original'], ['novox', 'Sans voix'], ['vox', 'Voix seule'], ['nodrum', 'Sans batterie'], ['nobass', 'Sans basse']];
+function mixState() { if (!W.mx) { W.mx = { v: {}, m: {}, s: {}, p: 'orig', load: '' }; mixTracks(W).forEach(t => { W.mx.v[t] = 1; }); } return W.mx; }
+function mixGains() { const M = mixState(), ts = MX.names, solo = ts.some(t => M.s[t]); MX.gains(ts.map(t => (solo ? !M.s[t] : M.m[t]) ? 0 : M.v[t] * M.v[t])); }
+async function mixOn() {
+  const S = W, M = mixState(); if (MX.on) { mixGains(); return; } if (M.load) return;
+  if (!MX.supported()) { toast('Ce navigateur ne sait pas lire les pistes séparées. Essaie avec Chrome ou Safari à jour.', 4000); return mixReset(); }
+  const ts = mixTracks(S);
+  try {
+    if (MX.names.join() !== ts.join()) {
+      const ok = await MX.load(ac(), ts.map(t => ({ name: t, get: () => stemBlob(S, t) })), (i, n) => { M.load = `Chargement des pistes : ${i + 1} sur ${n}`; if (W === S) renderMix(); });
+      M.load = ''; if (!ok || W !== S) return;
     }
-  }
-  S.track = t; renderIA(); applyAudioShift();
+  } catch (e) { M.load = ''; if (W === S) { toast(e && e.u ? e.u : "Les pistes n'ont pas pu être chargées.", 3500); mixReset(); } return; }
+  if (M.p === 'orig') { renderMix(); return; } // revenu à l'original pendant le chargement
+  const t = cur(), play = !el.paused;
+  SWAP = true; el.pause(); SWAP = false;
+  MX.setRate(PF.speed); MX.setVol(PF.vol); MX.setSemi($('#taudio').checked ? TR : 0); MX.setLoop(LOOP.on && LOOP.b > LOOP.a, LOOP.a, LOOP.b);
+  mixGains(); MX.seek(t); MX.on = true; schReset(t);
+  if (play) { SWAP = true; MX.play(); SWAP = false; }
+  setPlayIcon(); renderMix();
 }
+function mixOff() {
+  if (!MX.on) return; const t = MX.time(), play = MX.playing;
+  SWAP = true; MX.pause(); MX.on = false; SWAP = false;
+  try { el.currentTime = t; } catch (e) {} schReset(t); el.playbackRate = PF.speed; applyAudioShift();
+  if (play) el.play().catch(() => {}); setPlayIcon();
+}
+function mixReset() { const M = mixState(); M.p = 'orig'; M.m = {}; M.s = {}; Object.keys(M.v).forEach(t => { M.v[t] = 1; }); mixOff(); renderMix(); }
+function mixPreset(p) {
+  if (p === 'orig') return mixReset();
+  const M = mixState(); M.p = p; M.s = {}; M.m = {}; Object.keys(M.v).forEach(t => { if (!M.v[t]) M.v[t] = 1; });
+  if (p === 'novox') M.m.voix = true; else if (p === 'vox') M.s.voix = true; else if (p === 'nodrum') M.m.batterie = true; else if (p === 'nobass') M.m.basse = true;
+  renderMix(); mixOn();
+}
+function mixTouch(fn) { const M = mixState(); fn(M); M.p = 'perso'; renderMix(); mixOn(); }
+function renderMix() {
+  const box = $('#mixbox'), ts = W && W.id && CLOUD ? mixTracks(W) : []; box.hidden = !ts.length; if (!ts.length) { box.innerHTML = ''; return; }
+  const M = mixState(), solo = ts.some(t => M.s[t]); ts.forEach(t => { if (M.v[t] == null) M.v[t] = 1; });
+  if (document.activeElement && document.activeElement.matches('#mixbox input[type=range]') && box.children.length) { // pendant qu'on tire un curseur, on ne recrée pas la liste
+    $$('#mixbox .mxr').forEach(r => { const t = r.dataset.tk; r.classList.toggle('off', solo ? !M.s[t] : !!M.m[t]); }); $$('#mixbox [data-mp]').forEach(b => b.classList.toggle('on', b.dataset.mp === M.p));
+    const l = $('#mixload'); l.hidden = !M.load; l.querySelector('span:last-child').textContent = M.load; return;
+  }
+  box.innerHTML = `<h3>Mixeur</h3><div class="chips mxp" role="group" aria-label="Réglages rapides">${MIXP.filter(([k]) => ts.length > 2 || !/no(drum|bass)/.test(k)).map(([k, l]) => `<button type="button" class="chip${M.p === k ? ' on' : ''}" data-mp="${k}" aria-pressed="${M.p === k}">${l}</button>`).join('')}</div>
+  <div class="iahd" id="mixload"${M.load ? '' : ' hidden'}><span class="iaspin" aria-hidden="true"></span><span>${esc(M.load)}</span></div>
+  ${ts.map(t => `<div class="mxr${(solo ? !M.s[t] : M.m[t]) ? ' off' : ''}" data-tk="${t}" style="--k:var(--${MIXN[t][1]})"><span class="mxn">${MIXN[t][0]}</span><button type="button" class="mxb" data-mm aria-pressed="${!!M.m[t]}" aria-label="Couper : ${MIXN[t][0]}">Muet</button><button type="button" class="mxb" data-ms aria-pressed="${!!M.s[t]}" aria-label="Écouter seul : ${MIXN[t][0]}">Solo</button><input type="range" min="0" max="1.25" step="0.01" value="${M.v[t]}" aria-label="Volume : ${MIXN[t][0]}"><i class="mxl"><b></b></i></div>`).join('')}`;
+}
+$('#mixbox').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b || !W) return;
+  if (b.dataset.mp) return mixPreset(b.dataset.mp);
+  const t = b.closest('.mxr').dataset.tk; mixTouch(M => { const k = 'mm' in b.dataset ? 'm' : 's'; M[k][t] = !M[k][t]; if (k === 's' && M.s[t]) M.m[t] = false; });
+  const again = $(`#mixbox .mxr[data-tk="${t}"] [${'mm' in b.dataset ? 'data-mm' : 'data-ms'}]`); if (again) again.focus();
+});
+$('#mixbox').addEventListener('input', e => { const r = e.target.closest('.mxr'); if (r && W) mixTouch(M => { let v = +e.target.value; if (Math.abs(v - 1) < 0.03) v = 1; M.v[r.dataset.tk] = v; }); });
+$('#mixbox').addEventListener('change', e => { if (e.target.type === 'range') e.target.blur(); });
+function mixMeters() {
+  if (!MX.on || $('#sbody').dataset.tab !== 'mix') return;
+  MX.names.forEach((t, i) => { const b = $(`#mixbox .mxr[data-tk="${t}"] .mxl b`); if (b) b.style.transform = `scaleX(${MX.playing ? Math.min(1, (MX.levels[i] || 0) * 4).toFixed(3) : 0})`; });
+}
+MX.onEvent = n => {
+  if (n === 'wrap') { if (LOOP.on) { trainTick(); schReset(LOOP.a); glide(); } }
+  else el.dispatchEvent(new Event(n));
+};
 const IALANGS = [['', 'Langue : automatique'], ['fr', 'Français'], ['ht', 'Créole haïtien'], ['en', 'Anglais'], ['es', 'Espagnol'], ['pt', 'Portugais']];
 const IALNAME = { fr: 'français', ht: 'créole', en: 'anglais', es: 'espagnol', pt: 'portugais', de: 'allemand', it: 'italien' };
 // la détection automatique de Whisper confond parfois le créole avec l'anglais ou le français : on laisse choisir
@@ -2625,7 +2687,7 @@ function onIA() {
   renderIA();
 }
 function renderIA() {
-  const box = $('#sia');
+  const box = $('#sia'); renderMix();
   if (W && !W.id && CLOUD) { box.innerHTML = '<h3>Analyse IA</h3><span class="mute sm">Enregistre le chant pour séparer les pistes et écrire les paroles.</span>'; box.hidden = false; $('#lyia').hidden = true; return; }
   if (!W || !W.id || !CLOUD) { box.hidden = true; box.innerHTML = ''; $('#lyia').hidden = true; return; }
   const st = iaState(W.ia), ia = W.ia || {}, can = canOwn() && K.on;
@@ -2633,7 +2695,7 @@ function renderIA() {
   const run = (t, cls) => can && LV.modalReady ? `<div class="iarun">${langSel('')}<button type="button" class="btn${cls || ''}" data-ia="run">${t}</button></div>` : '';
   if (st === 'fini') {
     const n = iaLines(W).filter(l => l.t).length;
-    h = `<h3>Piste écoutée</h3><div class="seg" id="iatrack" role="group" aria-label="Piste écoutée">${TRACKS.map(([k, l]) => `<button type="button" data-track="${k}" class="${W.track === k ? 'on' : ''}"${k !== 'original' && !hasStem(W, k) ? ' disabled' : ''}>${l}</button>`).join('')}</div>
+    h = `<h3>Analyse IA</h3>
       <span class="mute sm">${n ? `${n} ligne${n > 1 ? 's' : ''} de paroles${ia.langue ? ' en ' + esc(IALNAME[ia.langue] || String(ia.langue)) : ''}` : 'Pas de paroles détectées'}${hasStems(W) ? '' : " · relance l'IA pour avoir la basse et la batterie séparées"}${iaGrid(W) ? '' : " · relance l'IA pour avoir les nouveaux accords"}</span>
       ${W.stemBusy ? '<span class="iahd"><span class="iaspin" aria-hidden="true"></span><span>Accords refaits sur les pistes séparées…</span></span>' : can && iaGrid(W) ? '<button type="button" class="btn" data-ia="grille">Reprendre la grille de l\'IA</button>' : can && hasStem(W, 'musique') ? '<button type="button" class="btn" data-ia="chords">Refaire la grille sans la voix</button>' : ''}
       ${run("Relancer l'IA")}`;
@@ -2650,7 +2712,6 @@ function renderIA() {
   $('#lyia').hidden = !(st === 'fini' && iaLines(W).length);
 }
 $('#sia').addEventListener('click', e => {
-  const t = e.target.closest('[data-track]'); if (t) { setTrack(t.dataset.track); return; }
   const b = e.target.closest('[data-ia]'); if (!b || !W) return;
   if (b.dataset.ia === 'run') startIA(W, false, $('#ialang') ? $('#ialang').value : '');
   else if (b.dataset.ia === 'grille') reanalyse('ia');
