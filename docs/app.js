@@ -177,14 +177,14 @@ function showLoading(m) { $('#loadmsg').textContent = m; $('#loading').hidden = 
 function hideLoading() { $('#loading').hidden = true; }
 let sheetResolve = null;
 function closeSheet() { $('#sheet').hidden = true; $('#sheet').innerHTML = ''; if (sheetResolve) { const r = sheetResolve; sheetResolve = null; r(false); } }
-function askConfirm(msg, ok) {
+function askConfirm(msg, ok, items, safe) {
   return new Promise(res => {
     const s = $('#sheet');
-    s.innerHTML = `<div class="box" role="dialog" aria-modal="true"><h2>Confirmer</h2><p class="mute" style="margin-top:10px">${esc(msg)}</p><div class="acts"><button type="button" class="btn" data-x>Annuler</button><button type="button" class="btn red" data-ok>${esc(ok)}</button></div></div>`;
+    s.innerHTML = `<div class="box" role="dialog" aria-modal="true"><h2>Confirmer</h2><p class="mute" style="margin-top:10px">${esc(msg)}</p>${items && items.length ? `<ul class="cfl">${items.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}<div class="acts"><button type="button" class="btn" data-x>Annuler</button><button type="button" class="btn ${safe ? 'pri' : 'red'}" data-ok>${esc(ok)}</button></div></div>`;
     s.hidden = false; sheetResolve = res;
     s.querySelector('[data-ok]').addEventListener('click', () => { sheetResolve = null; closeSheet(); res(true); });
     s.querySelector('[data-x]').addEventListener('click', closeSheet);
-    s.querySelector('[data-ok]').focus();
+    s.querySelector('[data-x]').focus(); // Entrée ou Espace par mégarde = ne rien faire
   });
 }
 $('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') closeSheet(); });
@@ -209,8 +209,90 @@ function needNames(ids, fn) {
   LV.profiles(miss).then(ps => { Object.assign(PROF, ps || {}); fn(); }).catch(() => { miss.forEach(id => { delete PROF[id]; }); });
 }
 function markDirty() { if (!W) return; W.dirty = true; renderHead(); }
-function pushUndo() { UNDO.push(JSON.stringify({ beats: W.beats, down: W.down, bpb: W.bpb, bpm: W.bpm, chords: W.chords, key: W.key, keys: W.keys, sections: W.sections, lyrics: W.lyrics })); if (UNDO.length > 60) UNDO.shift(); }
-function undo() { if (!W || !UNDO.length) return; const s = JSON.parse(UNDO.pop()); Object.assign(W, s); TL.sel = -1; markDirty(); refreshAll(); toast('Modification annulée', 1500); }
+const snap = ch => JSON.stringify({ beats: W.beats, down: W.down, bpb: W.bpb, bpm: W.bpm, chords: ch || W.chords, key: W.key, keys: W.keys, sections: W.sections, lyrics: W.lyrics });
+let REDO = [];
+function pushUndo() { pendDrop(true); UNDO.push(snap()); if (UNDO.length > 200) UNDO.shift(); REDO = []; }
+function undo() { if (!W) return; if (PEND) { pendDrop(true); return; } if (!UNDO.length) return; REDO.push(snap()); Object.assign(W, JSON.parse(UNDO.pop())); TL.sel = -1; markDirty(); refreshAll(); toast('Modification annulée', 1500); }
+function redo() { if (!W) return; if (PEND) { pendDrop(true); return; } if (!REDO.length) return; UNDO.push(snap()); Object.assign(W, JSON.parse(REDO.pop())); TL.sel = -1; markDirty(); refreshAll(); toast('Modification rétablie', 1500); }
+
+/* ---------- garde-fous : rien n'est gardé sans « Appliquer » ---------- */
+let PEND = null; // changement d'accord en préparation : { base, sel }
+function pendBegin() { if (!PEND) { PEND = { base: JSON.stringify(W.chords), sel: TL.sel }; ED.t = performance.now(); } }
+function pendShow() { ED.t = performance.now(); if (PEND && JSON.stringify(W.chords) === PEND.base) PEND = null; preview(true); }
+function pendDrop(say) {
+  if (!PEND) return; const p = PEND; PEND = null; ED.all = null;
+  W.chords = JSON.parse(p.base); if (TL.sel >= 0) TL.sel = p.sel; preview(false);
+  if (say) toast("Changement non appliqué : l'accord est resté comme avant.", 3000);
+}
+function pendBlock() { toast("Ce changement n'est pas encore gardé : touche « Appliquer » ou « Ne pas garder ».", 3500); const b = $('#ed .ed-pend'); if (b) { b.classList.remove('flash'); void b.offsetWidth; b.classList.add('flash'); } }
+async function pendApply() {
+  if (!PEND) return;
+  const base = JSON.parse(PEND.base), key = c => [c.b, c.e, c.r, c.q, c.bs == null ? '' : c.bs].join(), had = new Set(base.map(key)), n = W.chords.filter(c => !had.has(key(c))).length;
+  const c = W.chords[TL.sel], o = base[PEND.sel], lab = o && clab(o) !== clab(c) ? `${clab(o)} → ${clab(c)}` : 'Durée modifiée';
+  if (ED.all && n > 1 && !(await askConfirm(`Changer ${n} accords d'un coup (${lab}) ?`, `Changer les ${n}`, null, true))) return;
+  if (!PEND) return;
+  UNDO.push(snap(base)); if (UNDO.length > 200) UNDO.shift(); REDO = []; PEND = null; ED.all = null; ED.t = performance.now();
+  markDirty(); preview(false); toast(`${lab}${n > 1 && !/^Dur/.test(lab) ? ` (${n} accords)` : ''} : appliqué.`, 2000);
+}
+// point de départ de la séance (ouverture ou dernier enregistrement)
+function markStart(auto) { if (W) W.start = { s: snap(), dirty: !!W.dirty, auto: !!auto, ok: W.ok, okBy: W.okBy, okAt: W.okAt, av: W.auto, tuning: W.tuning, inf: infOf(W) }; }
+const infOf = S => [S.title, S.artist, S.style, S.levelSrc === 'manual' ? S.level : ''].join('|');
+const plur = (n, a, b) => `${n} ${n > 1 ? b : a}`;
+// ce qui a changé depuis l'ouverture, en clair
+function changesOf() {
+  if (!W || !W.start) return [];
+  const p = JSON.parse(W.start.s), out = [], key = c => [c.b, c.e, c.r, c.q, c.bs == null ? '' : c.bs].join(), J = JSON.stringify;
+  if (W.start.auto) out.push("Nouvelle grille de l'IA");
+  if (J(p.beats) !== J(W.beats) || p.bpb !== W.bpb || p.down !== W.down) out.push('Tempo ou mesures modifiés');
+  const had = new Map(p.chords.map(c => [key(c), c])), n = W.chords.filter(c => !had.has(key(c))).length, v = W.chords.filter(c => { const o = had.get(key(c)); return o && o.cf != null && o.cf < DOUBT && c.cf === 1; }).length;
+  if (n) out.push(plur(n, 'accord changé', 'accords changés')); else if (p.chords.length !== W.chords.length) out.push('Accords changés');
+  if (v) out.push(plur(v, 'accord validé', 'accords validés'));
+  if (J(p.keys) !== J(W.keys)) out.push('Tonalité modifiée');
+  if (J(p.sections) !== J(W.sections)) out.push('Sections modifiées');
+  const lk = l => l.t + '|' + (l.b == null ? '' : l.b), a = ((p.lyrics && p.lyrics.lines) || []).filter(l => l.t), b = lyrLines().filter(l => l.t), la = new Set(a.map(lk)), lb = new Set(b.map(lk)), m = b.filter(l => !la.has(lk(l))).length, d = Math.max(0, a.length - b.length);
+  if (m) out.push(plur(m, 'ligne de paroles changée', 'lignes de paroles changées'));
+  if (d) out.push(plur(d, 'ligne de paroles retirée', 'lignes de paroles retirées'));
+  if (!!W.ok !== !!W.start.ok) out.push(W.ok ? 'Grille marquée vérifiée' : "Grille qui n'est plus marquée vérifiée");
+  if (W.start.inf !== infOf(W)) out.push('Infos du chant');
+  return out;
+}
+async function abandon() {
+  if (!W || !W.start) return; if (PEND) pendDrop(false);
+  const ch = changesOf().filter(x => !/^Nouvelle grille/.test(x));
+  if (!ch.length) { toast("Tu n'as rien changé depuis l'ouverture ou le dernier enregistrement.", 3000); return; }
+  if (!(await askConfirm("Abandonner tes corrections et revenir à l'ouverture du chant (ou au dernier enregistrement) ?", 'Abandonner', ch))) return;
+  const s = W.start; pushUndo(); Object.assign(W, JSON.parse(s.s), { ok: s.ok, okBy: s.okBy, okAt: s.okAt, auto: s.av, tuning: s.tuning }); W.dirty = s.dirty; TL.sel = -1; LY.sel = -1; refreshAll(); toast('Corrections abandonnées. « Annuler » les remet.', 3500);
+}
+// versions du chant gardées sur cet appareil : à l'ouverture et à chaque enregistrement
+const HIST = 'levilab-versions';
+function readHist() { try { const h = JSON.parse(localStorage.getItem(HIST) || '{}'); return h && typeof h === 'object' ? h : {}; } catch (e) { return {}; } }
+function keepVersion(id, detail, by) {
+  if (!id || !detail) return;
+  const h = readHist(), d = Object.assign({}, detail), at = +detail.updated || Date.now(); delete d.auto;
+  h[id] = [{ at, by: by || null, d }].concat((h[id] || []).filter(x => x && x.at !== at)).sort((x, y) => y.at - x.at).slice(0, 5);
+  for (let k = 0; k < 30; k++) {
+    try { localStorage.setItem(HIST, JSON.stringify(h)); return; }
+    catch (e) { const o = Object.keys(h).filter(x => x !== id).sort((x, y) => h[x][0].at - h[y][0].at)[0]; if (o) delete h[o]; else if (h[id].length > 1) h[id].pop(); else return; }
+  }
+}
+function openVersions() {
+  if (!W || !W.id) return; if (PEND) pendDrop(false);
+  const L = readHist()[W.id] || [], s = $('#sheet');
+  s.innerHTML = `<div class="box" role="dialog" aria-modal="true" aria-labelledby="vsh"><h2 id="vsh">Versions précédentes</h2><p class="mute sm" style="margin:8px 0 12px">Versions de la bibliothèque vues sur cet appareil. En reprendre une ne change rien pour les autres tant que tu n'enregistres pas.</p>
+    ${L.length ? `<ul class="vers">${L.map((v, i) => `<li><span><b>${esc(new Date(v.at).toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }))}</b><small>${v.by ? 'par ' + esc(whoName(v.by)) + ' · ' : ''}${plur((v.d.chords || []).length, 'accord', 'accords')} · ${plur(((v.d.lyrics && v.d.lyrics.lines) || []).filter(l => l.t).length, 'ligne', 'lignes')}${v.d.ok ? ' · vérifiée' : ''}</small></span><button type="button" class="btn sm" data-v="${i}">Reprendre</button></li>`).join('')}</ul>` : '<p>Aucune version gardée pour ce chant.</p>'}
+    <div class="acts"><button type="button" class="btn pri" data-x>Fermer</button></div></div>`;
+  s.hidden = false; s.querySelector('[data-x]').addEventListener('click', closeSheet); s.querySelector('[data-x]').focus();
+  s.querySelectorAll('[data-v]').forEach(b => b.addEventListener('click', async () => {
+    const v = L[+b.dataset.v]; closeSheet();
+    if (!(await askConfirm("Reprendre cette version ? Elle remplace la grille et les paroles à l'écran (tu pourras annuler).", 'Reprendre', null, true))) return;
+    try {
+      const x = fromDetail(v.d, W.uid, W.id, W.audioPath, W.ia); pushUndo();
+      ['beats', 'down', 'bpb', 'bpm', 'chords', 'key', 'keys', 'sections', 'lyrics', 'tuning'].forEach(k => { W[k] = x[k]; });
+      W.ok = false; TL.sel = -1; LY.sel = -1; LOOP.on = false; markDirty(); refreshAll(); toast("Version reprise à l'écran. Enregistre pour la partager.", 4000);
+    } catch (e) { toast('Cette version est illisible.'); }
+  }));
+}
+window.addEventListener('beforeunload', e => { if (W && (PEND || (W.dirty && UNDO.length))) { e.preventDefault(); e.returnValue = ''; } });
 
 /* ---------- niveau automatique ---------- */
 const KSIG = [0, 5, 2, 3, 4, 1, 6, 1, 4, 3, 2, 5]; // nombre d'altérations de chaque tonalité majeure
@@ -276,7 +358,7 @@ function renderHead() {
     const S = W; needNames(ids, () => { if (W === S) renderHead(); });
   }
   vb.textContent = W.ok ? 'Grille vérifiée ✓ (annuler)' : 'Marquer la grille vérifiée'; vb.setAttribute('aria-pressed', String(!!W.ok)); vb.disabled = !canWrite();
-  $('#bundo').disabled = $('#lyundo').disabled = !UNDO.length;
+  $('#bundo').disabled = $('#lyundo').disabled = !UNDO.length; $('#bundo2').hidden = $('#bredo').hidden = !UNDO.length && !REDO.length; $('#bundo2').disabled = !UNDO.length; $('#bredo').disabled = !REDO.length; $('#bvers').disabled = !W.id;
   if (!canWrite()) { st.className = 'badge'; st.textContent = 'Lecture seule'; }
   else if (!W.id) { st.className = 'badge warn'; st.textContent = 'Pas encore enregistré'; }
   else if (W.dirty) { st.className = 'badge warn'; st.textContent = 'Modifié'; }
@@ -298,9 +380,9 @@ function renderTools() {
   <div class="g"><span>Détection</span><button type="button" class="btn sm" data-t="reanalyse" title="Relance la détection avec la dernière version de l'analyse">Ré-analyser l'audio</button></div>`;
 }
 // all : accords pareils figés au moment où on coche, pour ne jamais emporter un accord déjà bon
-const ED = { all: null, more: false, on: null };
+const ED = { all: null, more: false, on: null, t: 0 };
 const edList = c => { const l = ED.all && ED.all.includes(c) ? ED.all.filter(x => W.chords.includes(x)) : null; if (!l) ED.all = null; return l || [c]; };
-const editing = () => ED.on == null ? !isPhone() : ED.on;
+const editing = () => ED.on === true; // toujours à allumer soi-même
 const sameCh = (a, b) => a.r === b.r && a.q === b.q && (a.bs == null ? a.r : a.bs) === (b.bs == null ? b.r : b.bs);
 function renderEditor() {
   const ed = $('#ed'), open = !!W && TL.sel >= 0 && TL.sel < W.chords.length;
@@ -316,26 +398,28 @@ function renderEditor() {
   const ps = N ? [] : Q[c.q].map(i => (c.r + i) % 12), rest = Array.from({ length: 12 }, (_, i) => (c.r + i) % 12).filter(p => !ps.includes(p)), cb = c.bs == null ? c.r : c.bs;
   const bass = ps.concat(rest).map(p => `<button type="button" class="pick${cb === p ? ' on' : ''}" aria-pressed="${cb === p}" data-bs="${p}">${lab(p)}</button>`).join('');
   const doubt = isDoubt(c), left = W.chords.filter(isDoubt).length;
+  let pend = '';
+  if (PEND) { const o = JSON.parse(PEND.base)[PEND.sel], k = edList(c).length; pend = (o && clab(o) !== clab(c) ? `${esc(clab(o))} → <b>${esc(clab(c))}</b>` : '<b>Durée modifiée</b>') + (k > 1 ? ` × ${k}` : ''); }
   ed.innerHTML = `<div class="ed-hd"><button type="button" class="ic ghost" data-op="prev" aria-label="Accord précédent"${TL.sel ? '' : ' disabled'}><svg class="i" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button><h3>${esc(clab(c))}<span>mes. ${barOf(c.b) || 'intro'}${barOf(c.e - 1) !== barOf(c.b) ? '–' + barOf(c.e - 1) : ''} · ${c.e - c.b} temps</span></h3>
     <button type="button" class="ic ghost" data-op="listen" aria-label="Écouter l'accord"><svg class="i" viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6L8 10zM17 9c1.500 1.800 1.500 4.200 0 6"/></svg></button><button type="button" class="ic ghost" data-op="loop" aria-label="Boucler ce passage"><svg class="i" viewBox="0 0 24 24"><path d="M4 12V9a3 3 0 0 1 3-3h12l-3-3M20 12v3a3 3 0 0 1-3 3H5l3 3"/></svg></button><button type="button" class="ic ghost" data-op="next" aria-label="Accord suivant"${TL.sel < W.chords.length - 1 ? '' : ' disabled'}><svg class="i" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button><button type="button" class="ic ghost" data-op="close" aria-label="Fermer la correction"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
     ${doubt && (c.alt || []).length ? `<div class="ed-sug" data-keep><span class="sm mute" style="align-self:center;flex:none">Ou bien</span>${c.alt.map((a, i) => `<button type="button" class="pick" data-sug="${i}">${esc(clab({ r: a[0], q: a[1], b: c.b }))}</button>`).join('')}</div>` : ''}
     <div class="ed-notes" role="group" aria-label="Note">${notes}</div>
     <div class="ed-line" data-keep role="group" aria-label="Type">${quals}</div>
     ${N ? '' : `<div class="ed-line" data-keep role="group" aria-label="Basse"><span class="l">Basse</span>${bass}</div>`}
-    <div class="ed-foot"><button type="button" class="btn sm" data-op="more" aria-expanded="${ED.more}">${ED.more ? 'Moins' : 'Plus'}</button>${nb > 1 ? `<button type="button" class="btn sm" data-op="all" aria-pressed="${!!ED.all}">Les ${nb} pareils</button>` : ''}${doubt ? `<button type="button" class="btn sm pri" data-op="okchord">C'est juste</button>` : left ? `<button type="button" class="btn sm pri" data-op="nextdoubt">Suivant (${left})</button>` : ''}</div>
+    <div class="ed-foot"><button type="button" class="btn sm" data-op="more" aria-expanded="${ED.more}">${ED.more ? 'Moins' : 'Plus'}</button>${nb > 1 ? `<button type="button" class="btn sm" data-op="all" aria-pressed="${!!ED.all}"${PEND ? ' disabled' : ''}>Les ${nb} pareils</button>` : ''}${doubt && !PEND ? `<button type="button" class="btn sm" data-op="okchord">C'est juste</button>` : ''}${left && !PEND ? `<button type="button" class="btn sm" data-op="nextdoubt">${doubt ? 'Passer' : 'Suivant'} (${left})</button>` : ''}</div>
     ${ED.more ? `<div class="ed-more">
       <div class="row"><span>Début</span><span class="acts"><button type="button" class="btn sm" data-op="b-">← 1 temps</button><button type="button" class="btn sm" data-op="b+">1 temps →</button></span></div>
       <div class="row"><span>Fin</span><span class="acts"><button type="button" class="btn sm" data-op="e-">← 1 temps</button><button type="button" class="btn sm" data-op="e+">1 temps →</button></span></div>
       <div class="row"><span>Accord</span><span class="acts"><button type="button" class="btn sm" data-op="split">Couper</button><button type="button" class="btn sm" data-op="merge">Fusionner →</button></span></div>
       <div class="row"><label for="edkey">Tonalité dès la mesure ${barOf(kb0) || 1}</label><select id="edkey">${['maj', 'min'].flatMap(m => Array.from({ length: 12 }, (_, p) => `<option value="${p}|${m}"${ck.pc === p && ck.mode === m ? ' selected' : ''}>${esc(nm(p + TR, m === 'min' ? p + TR + 3 : p + TR))} ${m === 'min' ? 'mineur' : 'majeur'}</option>`)).join('')}</select></div>
-      <div class="row"><label for="edsec">Section à la mesure ${barOf(kb0) || 1}</label><select id="edsec"><option value="">Commencer ici…</option>${SECNAMES.map(n => `<option>${n}</option>`).join('')}</select></div></div>` : ''}`;
+      <div class="row"><label for="edsec">Section à la mesure ${barOf(kb0) || 1}</label><select id="edsec"><option value="">Commencer ici…</option>${SECNAMES.map(n => `<option>${n}</option>`).join('')}</select></div></div>` : ''}${pend ? `<div class="ed-pend" role="status"><span>${pend}<small>Pas encore gardé</small></span><button type="button" class="btn sm" data-op="cancel">Ne pas garder</button><button type="button" class="btn sm pri" data-op="apply">Appliquer</button></div>` : ''}`;
   ed.querySelectorAll('[data-keep]').forEach((x, i) => { if (keep[i]) x.scrollLeft = keep[i]; }); ed.scrollTop = top;
 }
 // l'accord corrigé est entouré dans la grille et reste visible au-dessus du panneau
 function markSel() {
   $$('#gridv .sel').forEach(x => x.classList.remove('sel'));
   if (!W || TL.sel < 0 || PF.view !== 'grid') return;
-  const els = $$(`#gridv [data-ci="${TL.sel}"]`); els.forEach(x => x.classList.add('sel'));
+  const els = $$(`#gridv [data-ci="${TL.sel}"]`); els.forEach(x => { x.classList.add('sel'); x.classList.toggle('pend', !!PEND); });
   if (els[0] && TL.sel !== markSel.last) requestAnimationFrame(() => { if (els[0].isConnected) els[0].closest('.gbar').scrollIntoView({ block: 'center', behavior: RM ? 'auto' : 'smooth' }); });
   markSel.last = TL.sel;
 }
@@ -892,31 +976,38 @@ $('#ed').addEventListener('click', e => {
   const i = TL.sel, ch = W.chords, c = ch[i];
   // « Les N pareils » : la même correction partout où cet accord a été noté
   const change = fn => {
-    pushUndo(); const list = edList(c);
+    pendBegin(); const list = edList(c);
     list.forEach(x => { fn(x); x.cf = 1; if (x.q === 'N' || x.bs === x.r) delete x.bs; });
-    if (list.length > 1) toast(`${list.length} accords corrigés`, 1800);
-    return edited();
+    return pendShow();
   };
   if (t.dataset.r != null) return change(x => { const d = x.bs == null ? null : x.bs - x.r; x.r = +t.dataset.r; if (x.q === 'N') x.q = ''; if (d != null) { const p = (x.r + d + 24) % 12; if (Q[x.q].some(i => (x.r + i) % 12 === p)) x.bs = p; else delete x.bs; } });
   if (t.dataset.q != null) return change(x => { x.q = t.dataset.q; });
   if (t.dataset.bs != null) return change(x => { x.bs = +t.dataset.bs; });
   if (t.dataset.sug != null) { const a = c.alt[+t.dataset.sug]; return change(x => { x.r = a[0]; x.q = a[1]; delete x.bs; }); }
   if (t.dataset.op === 'okchord') {
-    pushUndo(); const list = edList(c); list.forEach(x => { x.cf = 1; });
-    markDirty(); updateDoubt(); renderGrid(); TL.need = true;
-    if (!ch.some(isDoubt)) { toast('Tous les accords hésitants sont vérifiés. Réécoute le chant, puis marque la grille vérifiée (menu ⋯).', 6000); renderEditor(); } else nextDoubt();
+    if (performance.now() - ED.t < 600) return; // double clic : le second ne valide pas l'accord suivant
+    const list = edList(c), go = () => {
+      pushUndo(); list.forEach(x => { x.cf = 1; }); ED.all = null; ED.t = performance.now();
+      markDirty(); updateDoubt(); renderGrid(); renderEditor(); TL.need = true;
+      if (!W.chords.some(isDoubt)) toast('Tous les accords hésitants sont vérifiés. Réécoute le chant, puis marque la grille vérifiée (menu ⋯).', 6000);
+      else toast(list.length > 1 ? `${list.length} accords validés.` : `${clab(c)} validé.`, 1800);
+    };
+    if (list.length > 1) askConfirm(`Valider ${list.length} accords ${clab(c)} d'un coup ?`, `Valider les ${list.length}`, null, true).then(y => { if (y) go(); }); else go();
     return;
   }
   const op = t.dataset.op; if (!op) return;
   const prev = ch[i - 1], next = ch[i + 1], last = W.beats.length - 1;
-  if (op === 'close') { TL.sel = -1; renderEditor(); TL.need = true; return; }
+  if (op === 'apply') { if (performance.now() - ED.t > 450) pendApply(); return; }
+  if (op === 'cancel') { pendDrop(false); return; }
+  if (PEND && ['prev', 'next', 'nextdoubt', 'all'].includes(op)) return pendBlock();
+  if (op === 'close') { pendDrop(true); TL.sel = -1; renderEditor(); TL.need = true; return; }
   if (op === 'listen') return hearChord(c);
   if (op === 'nextdoubt') return nextDoubt();
   if (op === 'prev' || op === 'next') { const j = i + (op === 'prev' ? -1 : 1); if (ch[j]) selectChord(j); return; }
   if (op === 'all') { ED.all = ED.all ? null : ch.filter(x => sameCh(x, c)); return renderEditor(); }
   if (op === 'more') { ED.more = !ED.more; return renderEditor(); }
   if (op === 'loop') return loopBar(c.b, c.e - 1);
-  pushUndo();
+  pendBegin();
   let ok = true;
   if (op === 'b-') { if (prev && prev.e === c.b) { if (prev.e - prev.b > 1) { prev.e--; c.b--; } else ok = false; } else if (c.b > 0) c.b--; else ok = false; }
   else if (op === 'b+') { if (c.e - c.b > 1) { c.b++; if (prev && prev.e === c.b - 1) prev.e++; } else ok = false; }
@@ -927,8 +1018,8 @@ $('#ed').addEventListener('click', e => {
     else { const pk = bIdx(audio.currentTime || 0); const m = (pk > c.b && pk < c.e) ? pk : Math.floor((c.b + c.e) / 2); const n = Object.assign({}, c, { b: m }); c.e = m; ch.splice(i + 1, 0, n); }
   }
   else if (op === 'merge') { if (next) { c.e = next.e; ch.splice(i + 1, 1); } else ok = false; }
-  if (!ok) { UNDO.pop(); toast('Impossible ici : il faut au moins un temps de chaque côté.', 2500); return; }
-  edited();
+  if (!ok) toast('Impossible ici : il faut au moins un temps de chaque côté.', 2500);
+  pendShow();
 });
 function setKeyFrom(b0, pc, mode) {
   pushUndo();
@@ -939,11 +1030,13 @@ function setKeyFrom(b0, pc, mode) {
 }
 $('#ed').addEventListener('change', e => {
   if (e.target.id === 'edsec' && W && TL.sel >= 0 && e.target.value) { const sel = TL.sel; addSection(barStart(W.chords[sel].b), e.target.value); TL.sel = sel; renderEditor(); return; }
-  if (e.target.id === 'edkey' && W && TL.sel >= 0) { const [p, m] = e.target.value.split('|'); const sel = TL.sel; setKeyFrom(barStart(W.chords[sel].b), +p, m === 'min' ? 'min' : 'maj'); TL.sel = sel; renderEditor(); return; }
+  if (e.target.id === 'edkey' && W && TL.sel >= 0) { const [p, m] = e.target.value.split('|'), sel = TL.sel, b0 = barStart(W.chords[sel].b), txt = e.target.selectedOptions[0].textContent;
+    askConfirm(`Passer en ${txt} à partir de la mesure ${barOf(b0) || 1} ?`, 'Changer la tonalité', null, true).then(y => { if (y) { setKeyFrom(b0, +p, m === 'min' ? 'min' : 'maj'); TL.sel = sel; } renderEditor(); }); return; }
 });
 function selectChord(i) {
   const c = W.chords[i]; if (!c) return;
-  if (i !== TL.sel) ED.all = null;
+  if (PEND && i !== TL.sel) return pendBlock();
+  if (i !== TL.sel) { ED.all = null; ED.t = performance.now(); }
   TL.sel = i; renderEditor(); seek(bt(c.b)); if (audio.paused) hearChord(c); TL.need = true;
 }
 function nextDoubt() {
@@ -951,17 +1044,22 @@ function nextDoubt() {
   const from = TL.sel >= 0 ? TL.sel : cAtBeat(bIdx(audio.currentTime || 0)) - 1;
   const j = list.find(i => i > from); audio.pause(); selectChord(j == null ? list[0] : j);
 }
-function setEdit(on) { if (on && W && !canWrite()) toast(K.on ? "Ce chant a été ajouté par quelqu'un d'autre : tu peux t'entraîner, mais tes corrections ne seront pas enregistrées." : needAccount(), 6000); ED.on = on; if (!on && TL.sel >= 0) { TL.sel = -1; } renderEditor(); syncEdit(); }
+function setEdit(on) { if (on && W && !canWrite()) toast(K.on ? "Ce chant a été ajouté par quelqu'un d'autre : tu peux t'entraîner, mais tes corrections ne seront pas enregistrées." : needAccount(), 6000); if (!on) pendDrop(true); ED.on = on; if (!on && TL.sel >= 0) { TL.sel = -1; } renderEditor(); syncEdit(); }
 function syncEdit() { const on = editing(); $('#bedit').setAttribute('aria-pressed', String(on)); $('#gridv').classList.toggle('edit', on); }
 $('#bedit').addEventListener('click', () => setEdit(!editing()));
-function edited() { autoLevel(W); renderHead(); updateDoubt(); renderGrid(); markDirty(); NOW.ci = -2; renderEditor(); renderTools(); updateNow(true); TL.need = true; const c = W.chords[TL.sel]; if (audio.paused && c) hearChord(c); }
+function preview(hear) { autoLevel(W); renderHead(); updateDoubt(); renderGrid(); NOW.ci = -2; renderEditor(); renderTools(); updateNow(true); TL.need = true; const c = W.chords[TL.sel]; if (hear && audio.paused && c) hearChord(c); }
 function retime(fn) { pushUndo(); fn(); TL.sel = -1; markDirty(); refreshAll(); }
 $('#tools').addEventListener('click', e => {
   const t = e.target.closest('[data-t]'); if (!t || !W) return;
-  const a = t.dataset.t, b = W.beats;
+  const a = t.dataset.t;
   if (a === 'undo') return undo();
-  if (a === 'kdel') { const i = +t.dataset.i; if (i > 0) retime(() => { W.keys.splice(i, 1); normKeys(); }); return; }
+  if (a === 'kdel') { const i = +t.dataset.i; if (i > 0) askConfirm('Supprimer cette modulation ?', 'Supprimer').then(y => { if (y && W.keys[i]) retime(() => { W.keys.splice(i, 1); normKeys(); }); }); return; }
   if (a === 'reanalyse') return reanalyse('');
+  const all = { x2: 'Doubler le tempo de toute la grille ?', d2: 'Diviser par deux le tempo de toute la grille ?', dl: 'Avancer le premier temps de toutes les mesures ?', dr: 'Reculer le premier temps de toutes les mesures ?' }[a];
+  if (all) askConfirm(all, 'Oui, toute la grille', null, true).then(y => { if (y) toolAll(a); });
+});
+function toolAll(a) {
+  const b = W.beats;
   if (a === 'x2') retime(() => { const nb = []; for (let i = 0; i < b.length - 1; i++) nb.push(b[i], Math.round((b[i] + b[i + 1]) / 2 * 1000) / 1000); nb.push(b[b.length - 1]); W.beats = nb; W.chords.forEach(c => { c.b *= 2; c.e *= 2; }); W.keys.forEach(k => { k.b *= 2; }); W.sections.forEach(s => { s.b *= 2; }); lyrLines().forEach(l => { if (l.b != null) l.b *= 2; }); W.down = (W.down * 2) % W.bpb; W.bpm *= 2; });
   if (a === 'd2') retime(() => {
     if (b.length < 5) return;
@@ -973,11 +1071,12 @@ $('#tools').addEventListener('click', e => {
   });
   if (a === 'dl') retime(() => { W.down = (W.down - 1 + W.bpb) % W.bpb; });
   if (a === 'dr') retime(() => { W.down = (W.down + 1) % W.bpb; });
-});
+}
 $('#tools').addEventListener('change', e => {
   if (!W) return;
-  if (e.target.id === 'tbpb') retime(() => { W.bpb = +e.target.value; W.down = W.down % W.bpb; });
-  if (e.target.id === 'tkey') { const [p, m] = e.target.value.split('|'); retime(() => { W.keys[0].pc = +p; W.keys[0].mode = m === 'min' ? 'min' : 'maj'; normKeys(); }); }
+  const v = e.target.value, txt = e.target.selectedOptions ? e.target.selectedOptions[0].textContent : v;
+  if (e.target.id === 'tbpb') askConfirm(`Passer toute la grille à ${v} temps par mesure ?`, 'Changer', null, true).then(y => { if (y) retime(() => { W.bpb = +v; W.down = W.down % W.bpb; }); else renderTools(); });
+  if (e.target.id === 'tkey') { const [p, m] = v.split('|'); askConfirm(`Passer la tonalité ${W.keys.length > 1 ? 'de départ ' : ''}en ${txt} ?`, 'Changer', null, true).then(y => { if (y) retime(() => { W.keys[0].pc = +p; W.keys[0].mode = m === 'min' ? 'min' : 'maj'; normKeys(); }); else renderTools(); }); }
 });
 
 /* ---------- paroles ---------- */
@@ -1116,7 +1215,7 @@ $('#lyread').addEventListener('click', e => { if (!W) return; if (e.target.close
 function setTab(t) {
   if (t === 'inst' && !isPhone()) t = 'grid';
   $('#sbody').dataset.tab = t; $$('#stabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === t)));
-  if (t !== 'grid' && TL.sel >= 0) { TL.sel = -1; renderEditor(); TL.need = true; }
+  if (t !== 'grid' && TL.sel >= 0) { pendDrop(true); TL.sel = -1; renderEditor(); TL.need = true; }
   commitLine(); commitText(); LY.tap = false; $('#lyr').hidden = t !== 'lyr'; if (t === 'lyr' && W) renderLyrPanel();
   $('#panes').scrollTop = 0;
   if (W) requestAnimationFrame(() => { if (t === 'inst' || !isPhone()) renderInst(); if (t === 'grid') { sizeTL(); GRID.cur = null; markGridBar(true); } });
@@ -1172,7 +1271,10 @@ function lyrAct(a) {
   if (a === 'ok') { LY.sel = -1; renderLyrPanel(); }
   else if (a === 'next') { const j = nxt(i); if (j < 0) { LY.sel = -1; renderLyrPanel(); } else lyrPick(j); }
   else if (a === '-' || a === '+') { lyrDo(() => { l.b = clamp(l.b + (a === '+' ? 1 : -1), 0, W.beats.length - 1); delete l.a; }); seek(bt(l.b)); }
-  else if (a === 'here') lyrDo(() => { l.b = nearestBeat(Math.max(0, (audio.currentTime || 0) - (audio.paused ? 0 : 0.12))); delete l.a; });
+  else if (a === 'here') {
+    const k = nearestBeat(Math.max(0, (audio.currentTime || 0) - (audio.paused ? 0 : 0.12))), go = () => lyrDo(() => { l.b = k; delete l.a; });
+    if (l.b != null && Math.abs(k - l.b) > W.bpb * 2) askConfirm(`Déplacer cette ligne de la mesure ${barOf(l.b) || 1} à la mesure ${barOf(k) || 1} ?`, 'Déplacer', null, true).then(y => { if (y && lyrLines().includes(l)) go(); }); else go();
+  }
   else if (a === 'play') { if (!audio.paused) audio.pause(); seek(bt(l.b)); LY.stop = lyrEnd(l, L); togglePlay(); }
   else if (a === 'cut') {
     const lo = raw.lastIndexOf(' ', cur - 1) + 1, hi = raw.indexOf(' ', cur), at = cur === 0 || cur >= raw.length ? cur : cur - lo <= (hi < 0 ? raw.length : hi) - cur ? lo : hi < 0 ? raw.length : hi; // jamais au milieu d'un mot
@@ -1187,13 +1289,14 @@ function lyrAct(a) {
   }
   else if (a === 'gap') lyrDo(() => { if (!L[i - 1].t) { L.splice(i - 1, 1); LY.sel = i - 1; } else { L.splice(i, 0, { t: '', b: null }); LY.sel = i + 1; } LY.ptr = LY.sel; });
   else if (a === 'add') { lyrDo(() => { L.splice(i + 1, 0, { t: 'Nouvelle ligne', b: null }); LY.sel = LY.ptr = i + 1; }); const t = $('#lyinp'); if (t) { t.focus(); t.select(); } }
-  else if (a === 'del') {
+  else if (a === 'del') askConfirm(`Supprimer la ligne « ${l.t.slice(0, 60)} » ?`, 'Supprimer').then(y => {
+    if (!y || L !== lyrLines() || L[i] !== l) return;
     lyrDo(() => {
       L.splice(i, 1); // et pas deux lignes vides de suite
       for (let q = L.length - 1; q >= 0; q--) if (!L[q].t && (q === 0 || q === L.length - 1 || !L[q - 1].t)) L.splice(q, 1);
       LY.sel = -1; LY.ptr = 0;
     }); toast('Ligne supprimée. « Annuler » la remet.', 3000);
-  }
+  });
 }
 $('#lyundo').addEventListener('click', () => { commitLine(); undo(); });
 $('#lymorebtn').addEventListener('click', () => { LY.more = !LY.more; renderLyrPanel(); });
@@ -1310,8 +1413,8 @@ $('#lydict').addEventListener('click', () => {
 });
 $('#lyclear').addEventListener('click', async () => { if (!W || !(await askConfirm('Effacer le calage de toutes les lignes ? Le texte est conservé.', 'Effacer'))) return; lyrDo(L => L.forEach(l => { l.b = null; delete l.a; })); LY.ptr = 0; });
 function wordsSim(a, b) { const A = new Set(a.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean)), B = new Set(b.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean)); let n = 0; A.forEach(w => { if (B.has(w)) n++; }); return n / (Math.max(A.size, B.size) || 1); }
-$('#lystruct').addEventListener('click', () => {
-  if (!W) return;
+$('#lystruct').addEventListener('click', async () => {
+  if (!W || (W.sections.length > 1 && !(await askConfirm('Remplacer les sections actuelles par celles des paroles ?', 'Remplacer', null, true)))) return;
   const stanzas = []; let cur = null, label = null;
   lyrLines().forEach(l => { if (!l.t) { cur = null; return; } if (SECRE.test(l.t)) { label = secLabel(l.t); cur = null; return; } if (!cur) { cur = { label, lines: [] }; label = null; stanzas.push(cur); } cur.lines.push(l); });
   const syn = stanzas.filter(s => s.lines.some(l => l.b != null));
@@ -1410,11 +1513,12 @@ $('#gridv').addEventListener('click', e => {
     sel.setAttribute('aria-label', 'Nom de la section');
     sel.innerHTML = SECNAMES.map(n => `<option${n === rs[i].name ? ' selected' : ''}>${n}</option>`).join('') + (W.sections.length && i > 0 ? '<option value="__del">Supprimer cette section</option>' : '');
     t.replaceWith(sel); sel.focus();
-    sel.addEventListener('change', () => {
+    sel.addEventListener('change', async () => {
+      const v = sel.value; if (v === '__del' && !(await askConfirm(`Supprimer la section « ${rs[i].name} » ?`, 'Supprimer'))) { renderGrid(); return; }
       pushUndo();
-      if (!W.sections.length) W.sections = [{ b: 0, name: sel.value }];
-      else if (sel.value === '__del') W.sections.splice(i, 1);
-      else W.sections[i].name = sel.value;
+      if (!W.sections.length) W.sections = [{ b: 0, name: v }];
+      else if (v === '__del') W.sections.splice(i, 1);
+      else W.sections[i].name = v;
       markDirty(); renderGrid(); TL.need = true;
     });
     sel.addEventListener('blur', () => setTimeout(() => { if (sel.isConnected) renderGrid(); }, 150));
@@ -1532,7 +1636,8 @@ function setMenu(open) { $('#smenu').hidden = !open; $('#bmenu').setAttribute('a
 $('#bmenu').addEventListener('click', e => { e.stopPropagation(); setMenu($('#smenu').hidden); });
 $('#smenu').addEventListener('click', () => setMenu(false));
 document.addEventListener('click', e => { if (!$('#smenu').hidden && !e.target.closest('.menuw')) setMenu(false); if (!isPhone() && $('#tpmore').classList.contains('open') && !e.target.closest('.transport')) setMore(false); });
-$('#bundo').addEventListener('click', undo);
+$('#bundo').addEventListener('click', undo); $('#bundo2').addEventListener('click', undo); $('#bredo').addEventListener('click', redo);
+$('#babandon').addEventListener('click', abandon); $('#bvers').addEventListener('click', openVersions);
 $('#btools').addEventListener('click', () => { setTab('grid'); $('#tools').hidden = !$('#tools').hidden; if (!$('#tools').hidden) $('#tools').scrollIntoView({ block: 'nearest' }); });
 $('#bmore').addEventListener('click', () => setMore(!$('#tpmore').classList.contains('open')));
 $('#bmorex').addEventListener('click', () => setMore(false));
@@ -1542,9 +1647,10 @@ MQ_TOUCH.addEventListener('change', onDeviceChange);
 $('#bsave').addEventListener('click', () => doSave());
 $('#bverif').addEventListener('click', async () => {
   if (!W || !canWrite()) return;
-  if (!W.ok && !(await askConfirm("Tu confirmes que toute la grille est juste (accords, mesures, tonalité) ? Les chants vérifiés servent à améliorer la détection pour tout le monde.", 'Oui, elle est juste'))) return;
+  if (PEND) return pendBlock();
+  if (!(await askConfirm(W.ok ? 'Retirer la marque « vérifiée » et enregistrer ?' : 'Tu confirmes que toute la grille est juste (accords, mesures, tonalité) ? Le chant sera enregistré pour tous les membres ; les chants vérifiés servent à améliorer la détection.', W.ok ? 'Retirer' : 'Oui, elle est juste', changesOf(), true))) return;
   W.ok = !W.ok; if (W.ok) W.chords.forEach(c => { c.cf = 1; }); W.okBy = W.ok ? K.uid : null; W.okAt = W.ok ? Date.now() : 0; markDirty();
-  if (W.id || W.named) doSave(); else toast('Grille marquée vérifiée : enregistre le chant pour la partager.');
+  if (W.id || W.named) doSave(true); else toast('Grille marquée vérifiée : enregistre le chant pour la partager.');
 });
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && !$('#sheet').hidden) { closeSheet(); return; }
@@ -1553,13 +1659,14 @@ document.addEventListener('keydown', e => {
   if ($('#v-studio').hidden || !W || !$('#sheet').hidden) return;
   const tag = (e.target.tagName || '').toLowerCase();
   if (['input', 'textarea', 'select'].includes(tag)) return;
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }
   if (e.key === 'Enter' && !$('#lyr').hidden && LY.mode === 'fix' && LY.tap && tag !== 'button') { e.preventDefault(); lyrTap(); return; }
   if (e.key === ' ' && tag !== 'button') { e.preventDefault(); togglePlay(); }
   else if (e.key === 'ArrowLeft') { e.preventDefault(); gotoBar(-1); }
   else if (e.key === 'ArrowRight') { e.preventDefault(); gotoBar(1); }
   else if (e.key.toLowerCase() === 'l') { $('#tloop').click(); }
-  else if (e.key === 'Escape') { TL.sel = -1; renderEditor(); TL.need = true; }
+  else if (e.key === 'Escape') { if (PEND) pendDrop(true); else { TL.sel = -1; renderEditor(); TL.need = true; } }
 });
 
 /* ---------- infos, enregistrement, suppression ---------- */
@@ -1586,7 +1693,7 @@ function openInfos(saveAfter) {
     const nv = { title, artist: $('#fia').value.trim(), style: $('#fis').value, level: lv === 'auto' ? ((levelOf(W) || { level: W.level }).level) : lv, levelSrc: src };
     if (['title', 'artist', 'style', 'level', 'levelSrc'].some(k => nv[k] !== (W[k] || (k === 'levelSrc' ? 'auto' : W[k])))) { Object.assign(W, nv); markDirty(); }
     W.named = true; closeSheet(); renderHead();
-    if (saveAfter) doSave();
+    if (saveAfter) doSave(true);
   });
 }
 function needAccount() {
@@ -1595,12 +1702,14 @@ function needAccount() {
   if (!K.on) return "Ton compte n'est pas encore membre de LéviLab : demande à l'administrateur de t'ajouter.";
   return '';
 }
-async function doSave() {
+async function doSave(sure) {
   commitLine(); commitText();
   if (!W || SAVING) return;
   if (!canWrite()) { toast(K.on ? "Ce chant a été ajouté par quelqu'un d'autre : tu peux le travailler, pas l'enregistrer." : needAccount(), 5000); return; }
   const na = needAccount(); if (na) { toast(na, 5000); return; }
+  if (PEND) { if (TL.sel >= 0) pendBlock(); else pendDrop(true); return; }
   if (!W.id && !W.named) { openInfos(true); return; }
+  if (W.id && sure !== true) { const ch = changesOf(), X = W; if (!(await askConfirm('Enregistrer pour tous les membres ?', 'Enregistrer', ch.length ? ch : ['Aucun changement depuis le dernier enregistrement'], true)) || W !== X || SAVING) return; }
   SAVING = true; renderHead();
   const S = W;
   try {
@@ -1662,8 +1771,8 @@ async function persistSong(S, say, force) {
   if (fresh) await LV.insertSong(Object.assign({ id: sid, owner }, row));
   else { const v = await LV.updateSong(sid, row, force || S.ver); if (v) { S.ver = v; S.majPar = K.uid; } }
   if (fresh && K.partage) { S.ver = 1; S.majPar = K.uid; }
-  S.remote = 0;
-  S.id = sid; S.pendingId = null; S.uid = owner; S.created = detail.created; S.by = detail.by; S.dirty = false; S.lyrSaved = lyrSnap(S);
+  S.remote = 0; keepVersion(sid, detail, K.uid);
+  S.id = sid; S.pendingId = null; S.uid = owner; S.created = detail.created; S.by = detail.by; S.dirty = false; S.lyrSaved = lyrSnap(S); if (W === S) markStart();
   return { fresh };
 }
 async function doDelete() {
@@ -1706,12 +1815,12 @@ async function setWorking(song, blob) {
   W.shift = {}; W.stems = {}; W.stemBlob = {}; W.track = 'original';
   audio.src = W.url; audio.playbackRate = PF.speed; audio.volume = PF.vol;
   try { audio.preservesPitch = true; } catch (e) {}
-  UNDO = []; TL.sel = -1; TL.view = -0.5; TL.follow = true; TL.pps = (innerWidth < 640 && PF.zoom === 90) ? 55 : PF.zoom; LOOP.on = false; LOOP.a = LOOP.b = 0; TR = 0;
+  UNDO = []; REDO = []; PEND = null; TL.sel = -1; TL.view = -0.5; TL.follow = true; TL.pps = (innerWidth < 640 && PF.zoom === 90) ? 55 : PF.zoom; LOOP.on = false; LOOP.a = LOOP.b = 0; TR = 0;
   NOW.ci = -2; NOW.bi = -1; IV.prev = null; SCH.last = -1; SCH.pv = null;
   if (!W.peaks) { try { const ab = await blob.arrayBuffer(); const buf = await ac().decodeAudioData(ab); W.peaks = peaksOf(buf); if (!W.dur) W.dur = buf.duration; } catch (e) {} }
   W.iaSeen = iaState(W.ia); W.lyrSaved = W.id ? lyrSnap(W) : null;
   if (W.iaSeen === 'fini' && !lyrLines().length && iaLines(W).length) applyIALyrics(true);
-  setTab('grid'); renderStudio(); pollIA(); autoStems(W);
+  setTab('grid'); renderStudio(); pollIA(); markStart(); autoStems(W);
 }
 function num(v, d) { v = +v; return isFinite(v) ? v : d; }
 function parseKeys(x, last) {
@@ -1751,6 +1860,7 @@ async function openFromLib(uid, id) {
     const row = await LV.getSong(id);
     if (!row) throw { u: "Ce chant n'existe plus." };
     const song = fromDetail(row.detail, row.owner || uid, row.id, row.audio_path, row.ia);
+    keepVersion(row.id, row.detail, row.maj_par);
     song.ver = num(row.version, 0); song.majPar = typeof row.maj_par === 'string' ? row.maj_par : null;
     if (!song.audioPath) throw { u: "L'audio de ce chant est introuvable." };
     $('#loadmsg').textContent = "Chargement de l'audio…";
@@ -1863,12 +1973,14 @@ function untouched(S) {
   return r(a.beats) === r(S.beats) && c(a.chords) === c(S.chords) && k(a.keys || [{ b: 0, pc: a.key.pc, mode: a.key.mode }]) === k(S.keys);
 }
 // après l'IA : la grille est refaite sur les pistes séparées, seulement si personne ne l'a retouchée
+// grille posée toute seule : elle devient le point de départ, « Annuler » ne la retire jamais par mégarde
+function autoApply(S, res) { const clean = !UNDO.length && !PEND; applyDetection(S, res); if (clean) { UNDO = []; REDO = []; markStart(true); renderHead(); } }
 async function autoStems(S) {
   const g = iaGrid(S);
   if (g) { // le serveur a fait la grille : rien à calculer ici
     if (W !== S || S.stemTried || IMPORTING || SAVING || !K.on || !canOwn() || (S.auto && S.auto.ver === g.ver) || !untouched(S)) return;
-    S.stemTried = true; applyDetection(S, g); renderIA();
-    toast("Accords, mesures et tonalité refaits par l'IA. Vérifie, puis enregistre (Ctrl+Z pour revenir).", 6000);
+    S.stemTried = true; autoApply(S, g); renderIA();
+    toast("Accords, mesures et tonalité refaits par l'IA. Écoute, puis enregistre. L'ancienne grille reste dans le menu ⋯, « Versions précédentes ».", 7000);
     return;
   }
   if (!S || W !== S || S.stemTried || IMPORTING || !S.file || !K.on || !canOwn() || !hasStems(S) || /\+pistes/.test((S.auto && S.auto.ver) || '') || !untouched(S)) return;
@@ -1876,8 +1988,8 @@ async function autoStems(S) {
   try {
     const res = await detectStems(S.file, t => stemBlob(S, t), () => {});
     if (W !== S || IMPORTING || SAVING || !untouched(S)) return; // retouchée entre-temps : on n'y touche pas
-    applyDetection(S, res);
-    toast('Accords et temps refaits sur les pistes séparées. Vérifie, puis enregistre (Ctrl+Z pour revenir).', 6000);
+    autoApply(S, res);
+    toast("Accords et temps refaits sur les pistes séparées. Écoute, puis enregistre. L'ancienne grille reste dans le menu ⋯, « Versions précédentes ».", 7000);
   } catch (e) { if (W === S) toast("La grille n'a pas pu être refaite sur les pistes séparées : l'ancienne est gardée.", 4500); }
   finally { S.stemBusy = false; if (W === S) renderIA(); }
 }

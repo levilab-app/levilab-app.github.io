@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wdth,wght@75..100,400..700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=20261201b">
+<link rel="stylesheet" href="app.css?v=20261201c">
 </head>
 <body>
 <header class="top">
@@ -89,7 +89,7 @@
       <span class="badge" id="sstate"></span>
       <button type="button" class="btn pri sm" id="bsave">Enregistrer</button>
       <div class="menuw"><button type="button" class="ic ghost" id="bmenu" aria-label="Options du chant" aria-expanded="false" aria-controls="smenu"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.4"/></svg></button>
-        <div class="menu" id="smenu" hidden><button type="button" id="bverif" aria-pressed="false">Marquer la grille vérifiée</button><button type="button" id="binfo">Infos du chant</button><button type="button" id="btools">Tempo, mesures et tonalité</button><button type="button" id="bundo">Annuler la dernière modif</button></div></div>
+        <div class="menu" id="smenu" hidden><button type="button" id="bverif" aria-pressed="false">Marquer la grille vérifiée</button><button type="button" id="binfo">Infos du chant</button><button type="button" id="btools">Tempo, mesures et tonalité</button><button type="button" id="bundo">Annuler la dernière modif</button><button type="button" id="babandon">Abandonner mes corrections</button><button type="button" id="bvers">Versions précédentes</button></div></div>
     </header>
 
     <div class="now" id="now">
@@ -112,6 +112,8 @@
           <button type="button" class="btn sm" id="bedit" aria-pressed="false">Corriger</button>
           <button type="button" class="btn sm" id="bdeg" aria-pressed="false">Degrés</button>
           <button type="button" class="btn sm doubtb" id="bdoubt" hidden>À vérifier</button>
+          <button type="button" class="btn sm" id="bundo2" hidden>Annuler</button>
+          <button type="button" class="btn sm" id="bredo" hidden>Rétablir</button>
           <span class="sp"></span>
           <div class="seg" id="tview" role="group" aria-label="Vue"><button type="button" data-v="grid">Mesures</button><button type="button" data-v="tl">Onde</button></div>
         </div>
@@ -213,10 +215,10 @@
 <div class="loading" id="loading" hidden><div class="spin" aria-hidden="true"></div><span id="loadmsg">Chargement…</span></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script src="vendor/supabase.js"></script>
-<script src="config.js?v=20261201b"></script>
-<script src="cloud.js?v=20261201b"></script>
-<script src="worker.js?v=20261201b"></script>
-<script src="score.js?v=20261201b"></script>
-<script src="app.js?v=20261201b"></script>
+<script src="config.js?v=20261201c"></script>
+<script src="cloud.js?v=20261201c"></script>
+<script src="worker.js?v=20261201c"></script>
+<script src="score.js?v=20261201c"></script>
+<script src="app.js?v=20261201c"></script>
 </body>
 </html>
