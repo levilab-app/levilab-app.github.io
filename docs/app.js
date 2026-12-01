@@ -37,13 +37,17 @@ const PEAKRATE = 100;
 // même numéro de version que dans index.html, sinon le navigateur peut garder un ancien moteur
 const WORKERJS = (() => { const t = document.querySelector('script[src^="worker.js"]'); return t ? t.getAttribute('src') : 'worker.js'; })();
 
-const PF = { view:'grid', nota:'fr', zoom:90, speed:1, met:false, syn:false, simp:false, inst:'piano', oct:false, vol:0.9, dock:true, lab:'note', dcol:true, abc:'fr' };
+const PF = { view:'grid', nota:'fr', zoom:90, speed:1, met:false, syn:false, simp:false, inst:'piano', oct:false, vol:0.9, dock:true, lab:'note', dcol:true, abc:'fr', metv:0.7, mets:'clic', meta:true, metb:1, metf:true, metseul:false, count:0, tr:false, tra:0.6, trz:1, trs:0.05, trn:2 };
 try { const l = JSON.parse(localStorage.getItem('levilab-prefs') || '{}'); if (l && typeof l === 'object') Object.keys(PF).forEach(k => { if (typeof l[k] === typeof PF[k]) PF[k] = l[k]; }); } catch (e) {}
 if (!['fr','en','deg'].includes(PF.nota)) PF.nota = 'fr';
 PF.abc = PF.nota === 'deg' ? (PF.abc === 'en' ? 'en' : 'fr') : PF.nota;
 if (!['piano','basse','guitare'].includes(PF.inst)) PF.inst = 'piano';
 if (!['tl','grid'].includes(PF.view)) PF.view = 'grid';
 if (!['note','doigt','deg'].includes(PF.lab)) PF.lab = 'note';
+if (!['clic','bois','charley','cloche'].includes(PF.mets)) PF.mets = 'clic';
+if (![1,2,3,4].includes(PF.metb)) PF.metb = 1;
+if (![0,1,2].includes(PF.count)) PF.count = 0;
+PF.speed = clamp(PF.speed, 0.4, 1.3); PF.tra = clamp(PF.tra, 0.4, 1.2); PF.trz = clamp(PF.trz, 0.5, 1.3); if (![0.02,0.05,0.1].includes(PF.trs)) PF.trs = 0.05; if (![1,2,4].includes(PF.trn)) PF.trn = 2;
 const SECNAMES = ['Intro','Couplet','Pré-refrain','Refrain','Pont','Instrumental','Fin'];
 PF.zoom = clamp(PF.zoom, 20, 400);
 function savePF() { try { localStorage.setItem('levilab-prefs', JSON.stringify(PF)); } catch (e) {} }
@@ -135,6 +139,7 @@ function ac() {
     const comp = actx.createDynamicsCompressor();
     master = actx.createGain(); master.gain.value = 0.5;
     master.connect(comp); comp.connect(actx.destination);
+    LVSon.init(actx); LVSon.metVol(PF.metv);
   }
   if (actx.state === 'suspended') actx.resume().catch(() => {});
   return actx;
@@ -148,12 +153,6 @@ function tone(m, t, dur, vel) {
   g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(pk, t + 0.01);
   g.gain.exponentialRampToValueAtTime(pk * 0.4, t + 0.3); g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.3);
   o1.start(t); o2.start(t); o1.stop(end); o2.stop(end);
-}
-function tick(t, acc) {
-  const o = actx.createOscillator(), g = actx.createGain();
-  o.frequency.value = acc ? 1750 : 1150;
-  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(acc ? 0.5 : 0.3, t + 0.002); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
-  o.connect(g); g.connect(master); o.start(t); o.stop(t + 0.06);
 }
 function hearChord(c) {
   if (!c || c.q === 'N') return;
@@ -197,7 +196,8 @@ const ROW = { rh: 24, wy: 28, wh: 70, cy: 106, ch: 80 };
 const LOOP = { on: false, a: 0, b: 0, in: false };
 const NOW = { ci: -2, bi: -1, li: -2, ln: -2 };
 const IV = { prev: null, keys: null };
-const SCH = { last: -1, pv: null };
+const SCH = { last: -1, mt: -1, pv: null };
+function schReset(t) { SCH.last = W ? bIdx(t) - 1 : -1; SCH.mt = t - 0.03; SCH.pv = null; SCH.off = null; LVSon.cancel(); }
 const tl = $('#tl'), g = tl.getContext('2d');
 
 // canOwn : supprimer, lancer l'IA (la personne qui a ajouté le chant, ou l'admin) ; canWrite : corriger, vérifier, enregistrer
@@ -763,6 +763,7 @@ function updateNow(force) {
   }
   if (force || k !== NOW.bi || force) {
     const changed = k !== NOW.bi;
+    if (changed && !audio.paused && k === NOW.bi + 1) { beatFlash(k >= W.down && posOf(k) === 0); if (PF.tr && !LOOP.on && k >= W.down && posOf(k) === 0 && barOf(k) > TRN.bar && (barOf(k) - TRN.bar) % 8 === 0) { TRN.rep = PF.trn; trainTick(); } }
     NOW.bi = k;
     const pos = posOf(k), dots = $('#nbeats');
     if (dots.children.length !== W.bpb) dots.innerHTML = '<i></i>'.repeat(W.bpb);
@@ -879,36 +880,97 @@ function seek(t) {
   if (SCR.on) SCR.on = false;
   t = clamp(t, 0, Math.max(0, durOf() - 0.05));
   try { audio.currentTime = t; } catch (e) {}
-  SCH.last = bIdx(t) - 1; SCH.pv = null; LOOP.in = false;
+  countStop(); schReset(t); LOOP.in = false;
   glide(); TL.need = true; updateNow(false);
 }
 function setPlayIcon() {
-  const p = !audio.paused || (SCR.on && SCR.resume);
+  const p = !audio.paused || (SCR.on && SCR.resume) || !!CNT;
   $('#tplayi').innerHTML = p ? '<path d="M6 4h4v16H6zM14 4h4v16h-4z" fill="currentColor"/>' : '<path d="M7 4l13 8-13 8z" fill="currentColor"/>';
   $('#tplay').setAttribute('aria-label', p ? 'Pause' : 'Lecture');
 }
 function togglePlay() {
   if (!W) return;
   if (SCR.on) { SCR.resume = !SCR.resume; setPlayIcon(); return; }
+  if (CNT) { countStop(); return; }
   if (audio.paused) {
     ac();
     if (audio.ended || audio.currentTime >= durOf() - 0.1) audio.currentTime = LOOP.on ? LOOP.a : 0;
-    SCH.last = bIdx(audio.currentTime) - 1; SCH.pv = null;
-    audio.play().catch(() => toast('Lecture impossible pour ce fichier.'));
+    trainStart();
+    if (PF.count) return countIn();
+    startPlay();
   } else audio.pause();
 }
 audio.addEventListener('play', setPlayIcon);
-audio.addEventListener('pause', setPlayIcon);
+audio.addEventListener('pause', () => { setPlayIcon(); if (!CNT) LVSon.cancel(); });
 audio.addEventListener('ended', () => { setPlayIcon(); TL.need = true; });
 audio.addEventListener('loadedmetadata', () => { if (W && !W.dur && isFinite(audio.duration)) { W.dur = audio.duration; renderHead(); } });
+function startPlay() { schReset(audio.currentTime || 0); audio.play().then(() => { UNLOCK = true; }, () => toast('Lecture impossible pour ce fichier.')); }
+/* décompte : on repart du début de la mesure, après une ou deux mesures de clics */
+let CNT = null, UNLOCK = false;
+function countIn() {
+  const c = ac(), k = barStart(bIdx(audio.currentTime || 0)), t0 = Math.max(0, bt(k));
+  try { audio.currentTime = t0; } catch (e) {}
+  if (!UNLOCK) { // iPhone : la lecture doit être autorisée pendant le toucher
+    audio.muted = true;
+    audio.play().then(() => { UNLOCK = true; if (CNT) { audio.pause(); try { audio.currentTime = t0; } catch (e) {} } applyMute(); }, () => applyMute());
+  }
+  const kb = Math.max(k, W.down), spb = Math.max(0.15, (bt(kb + 1) - bt(kb)) || 60 / W.bpm) / PF.speed, n = PF.count * W.bpb;
+  const me = CNT = { n, spb, t0, start: 0, tm: 0, shown: -1 }; setPlayIcon();
+  c.resume().then(() => {
+    if (CNT !== me) return;
+    me.start = c.currentTime + 0.1;
+    for (let i = 0; i < n; i++) LVSon.click(me.start + i * spb, PF.mets, i % W.bpb === 0 && PF.meta ? 2 : 1);
+    me.tm = setTimeout(() => { if (CNT !== me) return; CNT = null; $('#count').hidden = true; try { audio.currentTime = t0; } catch (e) {} startPlay(); }, (0.1 + n * spb - 0.03) * 1000);
+  });
+}
+function countStop() { if (!CNT) return; clearTimeout(CNT.tm); CNT = null; LVSon.cancel(); $('#count').hidden = true; setPlayIcon(); }
+function countShow() {
+  if (!CNT || !CNT.start) return;
+  const i = Math.floor((actx.currentTime - CNT.start) / CNT.spb); if (i < 0 || i >= CNT.n || i === CNT.shown) return;
+  CNT.shown = i; const b = $('#count'); b.hidden = false; b.innerHTML = `<b>${i % W.bpb + 1}</b>${CNT.n > W.bpb ? `<span>mesure ${Math.floor(i / W.bpb) + 1} sur ${CNT.n / W.bpb}</span>` : ''}`;
+  if (!RM) b.firstElementChild.animate([{ transform: 'scale(1.25)', opacity: 1 }, { transform: 'scale(1)', opacity: 0.75 }], { duration: Math.min(380, CNT.spb * 900), easing: 'cubic-bezier(.2,.8,.2,1)' });
+  beatFlash(i % W.bpb === 0);
+}
+function beatFlash(strong) {
+  if (!PF.metf) return;
+  const b = $('#bflash'); b.classList.toggle('st', strong);
+  b.animate([{ opacity: 1 }, { opacity: strong ? 0.75 : 0.5, offset: 0.25 }, { opacity: 0 }], { duration: strong ? 360 : 240, easing: 'ease-out' });
+}
+const applyMute = () => { audio.muted = PF.met && PF.metseul; };
+/* entraînement : un palier de vitesse toutes les N répétitions de la boucle (ou toutes les 8 mesures sans boucle) */
+const TRN = { rep: 0, bar: 0, done: false };
+function setSpeed(v) { PF.speed = Math.round(clamp(v, 0.4, 1.3) * 100) / 100; audio.playbackRate = PF.speed; schReset(audio.currentTime || 0); savePF(); showSpeed(); }
+function showSpeed() { const p = Math.round(PF.speed * 100) + ' %'; $('#tspeed').value = PF.speed; $('#tspv').textContent = p; const b = $('#tspd'); b.hidden = PF.speed === 1; b.textContent = p; }
+function trainStart() { if (!PF.tr) return; TRN.rep = 0; TRN.bar = barOf(bIdx(audio.currentTime || 0)); if (TRN.done || PF.speed >= PF.trz || PF.speed < PF.tra) { TRN.done = false; setSpeed(PF.tra); } }
+function trainTick() {
+  if (!PF.tr || TRN.done) return;
+  if (++TRN.rep < PF.trn) return;
+  TRN.rep = 0; const v = Math.min(PF.trz, Math.round((PF.speed + PF.trs) * 100) / 100); setSpeed(v);
+  if (v >= PF.trz) { TRN.done = true; toast(`Objectif atteint : ${Math.round(v * 100)} % du tempo. Bravo !`, 3000); } else toast(`Tempo : ${Math.round(v * 100)} %`, 1300);
+}
 function schedRun() {
-  if (!W || audio.paused || !actx || (!PF.met && !PF.syn)) { if (W && !audio.paused) SCH.last = Math.max(SCH.last, bIdx(audio.currentTime)); return; }
-  const now = audio.currentTime, rate = audio.playbackRate || 1, look = 0.18 * rate, b = W.beats;
-  for (let k = SCH.last + 1; k < b.length && b[k] <= now + look; k++) {
+  if (!W || audio.paused || !actx || (!PF.met && !PF.syn)) { if (W && !audio.paused) { SCH.last = Math.max(SCH.last, bIdx(audio.currentTime)); SCH.mt = Math.max(SCH.mt, audio.currentTime); } return; }
+  const now = audio.currentTime, rate = audio.playbackRate || 1, look = 0.18 * rate, b = W.beats, stopAt = LOOP.on && LOOP.in ? LOOP.b - 0.01 : Infinity;
+  // écart entre les deux horloges, lissé : la position lue tremble de quelques millièmes, pas le clic
+  const raw = actx.currentTime - now / rate;
+  if (SCH.off == null || Math.abs(raw - SCH.off) > 0.06) SCH.off = raw; else SCH.off += (raw - SCH.off) * 0.06;
+  const at = t => Math.max(actx.currentTime, SCH.off + t / rate);
+  if (PF.met) {
+    outer: for (let k = Math.max(0, bIdx(now) - 1); k < b.length; k++) {
+      const len = k + 1 < b.length ? b[k + 1] - b[k] : 60 / W.bpm;
+      for (let j = 0; j < PF.metb; j++) {
+        const tt = b[k] + len * j / PF.metb; if (tt > now + look || tt >= stopAt) break outer;
+        if (tt <= SCH.mt + 0.001 || tt < now - 0.03) continue;
+        SCH.mt = tt;
+        const p = posOf(k), a = j ? 0 : PF.meta && k >= W.down && p === 0 ? 2 : 1;
+        LVSon.click(at(tt), PF.mets, a);
+      }
+    }
+  }
+  for (let k = SCH.last + 1; k < b.length && b[k] <= now + look && b[k] < stopAt; k++) {
     SCH.last = k;
     if (b[k] < now - 0.04) continue;
-    const tc = actx.currentTime + Math.max(0, (b[k] - now) / rate);
-    if (PF.met) tick(tc, k >= W.down && posOf(k) === 0);
+    const tc = at(b[k]);
     if (PF.syn) {
       const ci = cStartAt(k);
       if (ci >= 0 && W.chords[ci].q !== 'N') {
@@ -927,7 +989,7 @@ $('#tseek').addEventListener('change', e => { SEEKING = false; lastTime = -1; if
 function loopCheck() {
   if (!LOOP.on || LOOP.b <= LOOP.a || audio.paused || SCR.on) return;
   const t = audio.currentTime;
-  if (t >= LOOP.b - 0.01) { if (LOOP.in) { audio.currentTime = LOOP.a; SCH.last = bIdx(LOOP.a) - 1; SCH.pv = null; glide(); } }
+  if (t >= LOOP.b - 0.01) { if (LOOP.in) { audio.currentTime = LOOP.a; trainTick(); schReset(LOOP.a); glide(); } }
   else LOOP.in = t >= LOOP.a - 0.05;
 }
 setInterval(loopCheck, 40);
@@ -935,7 +997,7 @@ let lastFrame = 0;
 function frame(ts) {
   const dt = Math.min(0.034, Math.max(0.001, (ts - lastFrame) / 1000 || 0.016)); lastFrame = ts;
   if (W && !$('#v-studio').hidden) {
-    loopCheck(); moveView(dt);
+    loopCheck(); moveView(dt); countShow();
     if ((!audio.paused || TL.need) && tlShown()) { draw(); TL.need = false; }
     drawMini();
     updateNow(false);
@@ -1023,6 +1085,7 @@ function moveView(dt) {
   else if (to !== TL.view) { TL.view = to; TL.need = true; }
 }
 function scrubStart(mode) {
+  countStop();
   if (!SCR.on) { SCR.resume = !audio.paused; SCR.t = audio.currentTime || 0; SCR.on = true; if (SCR.resume) audio.pause(); }
   SCR.mode = mode; SCR.vel = 0; TL.ez = null; MINI.need = true;
 }
@@ -1031,7 +1094,7 @@ function scrubEnd() {
   if (!SCR.on) { SCR.mode = ''; return; }
   const t = SCR.t, play = SCR.resume; SCR.mode = ''; SCR.on = false; SCR.resume = false;
   try { audio.currentTime = clamp(t, 0, Math.max(0, durOf() - 0.05)); } catch (e) {}
-  SCH.last = bIdx(t) - 1; SCH.pv = null; LOOP.in = false; TL.need = MINI.need = true;
+  schReset(t); LOOP.in = false; TL.need = MINI.need = true;
   if (play) audio.play().catch(() => {}); else setPlayIcon();
 }
 
@@ -1990,7 +2053,7 @@ function renderStudio() {
 
 /* ---------- contrôles ---------- */
 function syncControls() {
-  $('#tspeed').value = String(PF.speed); $('#tmet').checked = PF.met; $('#tsyn').checked = PF.syn; $('#tsimp').checked = PF.simp; $('#tdcol').checked = PF.dcol; { const bd = $('#bdeg'); bd.setAttribute('aria-pressed', String(PF.nota === 'deg')); bd.classList.toggle('on', PF.nota === 'deg'); } $('#tvol').value = PF.vol; loopChanged();
+  syncMet(); $('#tmet').checked = PF.met; $('#tsyn').checked = PF.syn; $('#tsimp').checked = PF.simp; $('#tdcol').checked = PF.dcol; { const bd = $('#bdeg'); bd.setAttribute('aria-pressed', String(PF.nota === 'deg')); bd.classList.toggle('on', PF.nota === 'deg'); } $('#tvol').value = PF.vol; loopChanged();
   $$('#tnota button').forEach(b => b.classList.toggle('on', b.dataset.n === PF.nota));
   $$('#tview button').forEach(b => b.classList.toggle('on', b.dataset.v === PF.view));
   $('.tlw').hidden = PF.view !== 'tl'; $('.tlh').hidden = PF.view !== 'tl';
@@ -2000,8 +2063,25 @@ function syncControls() {
 $('#tplay').addEventListener('click', togglePlay);
 $('#tprev').addEventListener('click', () => gotoBar(-1));
 $('#tnext').addEventListener('click', () => gotoBar(1));
-$('#tspeed').addEventListener('change', e => { PF.speed = +e.target.value; audio.playbackRate = PF.speed; SCH.last = W ? bIdx(audio.currentTime) : -1; savePF(); });
-$('#tmet').addEventListener('change', e => { PF.met = e.target.checked; if (PF.met) ac(); savePF(); });
+$('#tspeed').addEventListener('input', e => setSpeed(+e.target.value));
+$('#tspd').addEventListener('click', () => { setSpeed(1); toast('Vitesse normale', 1200); });
+$('#tmet').addEventListener('change', e => { PF.met = e.target.checked; if (PF.met) ac(); schReset(audio.currentTime || 0); savePF(); syncMet(); });
+// réglages du métronome, du décompte et de l'entraînement
+function syncMet() {
+  $('#metbox').hidden = !PF.met; $('#trbox').hidden = !PF.tr; $('#ttr').checked = PF.tr; $('#tmetv').value = PF.metv; $('#tmeta').checked = PF.meta; $('#tmetf').checked = PF.metf; $('#tmetseul').checked = PF.metseul;
+  [['#tmets', PF.mets], ['#tmetb', PF.metb], ['#tcount', PF.count], ['#ttrs', PF.trs], ['#ttrn', PF.trn]].forEach(([id, v]) => $$(id + ' button').forEach(b => { const on = b.dataset.v2 === String(v); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }));
+  $('#ttra').value = PF.tra; $('#ttrz').value = PF.trz; $('#ttrav').textContent = Math.round(PF.tra * 100) + ' %'; $('#ttrzv').textContent = Math.round(PF.trz * 100) + ' %';
+  applyMute(); LVSon.metVol(PF.metv); showSpeed();
+}
+const segSet = (id, key, num2, after) => $(id).addEventListener('click', e => { const b = e.target.closest('[data-v2]'); if (!b) return; PF[key] = num2 ? +b.dataset.v2 : b.dataset.v2; savePF(); syncMet(); if (after) after(); });
+const testClick = () => { ac(); LVSon.metVol(PF.metv); if (audio.paused) { const t = actx.currentTime + 0.03; LVSon.click(t, PF.mets, PF.meta ? 2 : 1); LVSon.click(t + 0.28, PF.mets, 1); } };
+segSet('#tmets', 'mets', false, testClick); segSet('#tmetb', 'metb', true, () => schReset(audio.currentTime || 0)); segSet('#tcount', 'count', true); segSet('#ttrs', 'trs', true); segSet('#ttrn', 'trn', true);
+$('#tmetv').addEventListener('input', e => { PF.metv = +e.target.value; LVSon.metVol(PF.metv); savePF(); });
+$('#tmetv').addEventListener('change', testClick);
+[['#tmeta', 'meta'], ['#tmetf', 'metf'], ['#tmetseul', 'metseul']].forEach(([id, key]) => $(id).addEventListener('change', e => { PF[key] = e.target.checked; savePF(); syncMet(); }));
+$('#ttr').addEventListener('change', e => { PF.tr = e.target.checked; TRN.done = false; TRN.rep = 0; if (W) TRN.bar = barOf(bIdx(audio.currentTime || 0)); setSpeed(PF.tr ? PF.tra : 1); syncMet(); if (PF.tr) toast(LOOP.on ? 'Le tempo montera à chaque palier de la boucle.' : 'Sans boucle, le tempo monte toutes les 8 mesures. Boucle un passage pour le répéter.', 4500); });
+$('#ttra').addEventListener('input', e => { PF.tra = Math.min(+e.target.value, PF.trz - 0.05); TRN.done = false; if (PF.tr) setSpeed(PF.tra); savePF(); syncMet(); });
+$('#ttrz').addEventListener('input', e => { PF.trz = Math.max(+e.target.value, PF.tra + 0.05); TRN.done = false; savePF(); syncMet(); });
 $('#tsyn').addEventListener('change', e => { PF.syn = e.target.checked; if (PF.syn) ac(); savePF(); });
 $('#tdcol').addEventListener('change', e => { PF.dcol = e.target.checked; savePF(); refreshAll(); });
 $('#bdeg').addEventListener('click', () => setNota(PF.nota === 'deg' ? PF.abc : 'deg'));
@@ -2025,7 +2105,7 @@ function setAudioSrc(url) {
   if (audio.src === url) return;
   const t = audio.currentTime || 0, playing = !audio.paused;
   audio.src = url; audio.playbackRate = PF.speed; audio.volume = PF.vol;
-  audio.addEventListener('loadedmetadata', () => { try { audio.currentTime = t; } catch (e) {} SCH.last = bIdx(t) - 1; if (playing) audio.play().catch(() => {}); }, { once: true });
+  audio.addEventListener('loadedmetadata', () => { try { audio.currentTime = t; } catch (e) {} schReset(t); if (playing) audio.play().catch(() => {}); }, { once: true });
 }
 function runPitch(x, semis, prog) {
   return new Promise((res, rej) => {
@@ -2258,7 +2338,7 @@ async function setWorking(song, blob) {
   audio.src = W.url; audio.playbackRate = PF.speed; audio.volume = PF.vol;
   try { audio.preservesPitch = true; } catch (e) {}
   UNDO = []; REDO = []; PEND = null; SECM = null; TL.sel = -1; TL.view = 0; TL.ez = null; TL.over = TL.ov = 0; TL.hold = false; SCR.on = false; SCR.mode = ''; PD = MD = null; TL.pps = (innerWidth < 640 && PF.zoom === 90) ? 55 : PF.zoom; LOOP.on = LOOP.in = false; LOOP.a = LOOP.b = 0; MINI.need = true; TR = 0;
-  NOW.ci = -2; NOW.bi = -1; IV.prev = null; SCH.last = -1; SCH.pv = null;
+  NOW.ci = -2; NOW.bi = -1; IV.prev = null; countStop(); SCH.last = -1; SCH.mt = -1; SCH.pv = null; LVSon.cancel(); if (PF.tr && TRN.done) { TRN.done = false; PF.speed = PF.tra; }
   if (!W.peaks) { try { const ab = await blob.arrayBuffer(); const buf = await ac().decodeAudioData(ab); W.peaks = peaksOf(buf); if (!W.dur) W.dur = buf.duration; } catch (e) {} }
   W.iaSeen = iaState(W.ia); W.lyrSaved = W.id ? lyrSnap(W) : null;
   if (W.iaSeen === 'fini' && !lyrLines().length && iaLines(W).length) applyIALyrics(true);
