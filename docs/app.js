@@ -276,7 +276,7 @@ function renderHead() {
     const S = W; needNames(ids, () => { if (W === S) renderHead(); });
   }
   vb.textContent = W.ok ? 'Grille vérifiée ✓ (annuler)' : 'Marquer la grille vérifiée'; vb.setAttribute('aria-pressed', String(!!W.ok)); vb.disabled = !canWrite();
-  $('#bundo').disabled = !UNDO.length;
+  $('#bundo').disabled = $('#lyundo').disabled = !UNDO.length;
   if (!canWrite()) { st.className = 'badge'; st.textContent = 'Lecture seule'; }
   else if (!W.id) { st.className = 'badge warn'; st.textContent = 'Pas encore enregistré'; }
   else if (W.dirty) { st.className = 'badge warn'; st.textContent = 'Modifié'; }
@@ -981,41 +981,121 @@ $('#tools').addEventListener('change', e => {
 });
 
 /* ---------- paroles ---------- */
-const LY = { mode: 'read', ptr: 0 };
+const LY = { mode: 'read', ptr: 0, sel: -1, tap: false, more: false, src: '', stop: null };
 const SECRE = /^\s*(?:[\[(]\s*(?:intro|couplet|verse|refrain|chorus|pr[ée][- ]?refrain|pre[- ]?chorus|pont|bridge|fin|outro|tag|instrumental)\b[^\])]*[\])]|(?:intro|couplet|verse|refrain|chorus|pr[ée][- ]?refrain|pre[- ]?chorus|pont|bridge|fin|outro|tag|instrumental)\s*\d*\s*(?:x\s*\d+)?\s*:?)\s*$/i;
 function secLabel(s) { s = s.toLowerCase(); if (/^\W*intro/.test(s)) return 'Intro'; if (/pr[ée][- ]?refrain|pre[- ]?chorus/.test(s)) return 'Pré-refrain'; if (/couplet|verse/.test(s)) return 'Couplet'; if (/refrain|chorus|tag/.test(s)) return 'Refrain'; if (/pont|bridge/.test(s)) return 'Pont'; if (/instrumental/.test(s)) return 'Instrumental'; return 'Fin'; }
 const lyrLines = () => (W && W.lyrics && Array.isArray(W.lyrics.lines)) ? W.lyrics.lines : [];
 const isSung = l => l && l.t && !SECRE.test(l.t);
-function setLyricsText(txt) {
-  const old = lyrLines(), keep = {};
-  old.forEach(l => { if (isSung(l) && l.b != null) (keep[l.t] = keep[l.t] || []).push([l.b, l.a]); });
-  const rows = txt.replace(/\r/g, '').split('\n').map(s => s.trim()).slice(0, 400);
-  const lines = []; rows.forEach(t => { if (!t) { if (lines.length && lines[lines.length - 1].t) lines.push({ t: '', b: null }); return; } const arr = keep[t]; const kv = arr && arr.length ? arr.shift() : null; const ln = { t: t.slice(0, 160), b: kv ? kv[0] : null }; if (kv && kv[1]) ln.a = 1; lines.push(ln); });
-  while (lines.length && !lines[lines.length - 1].t) lines.pop();
-  W.lyrics = { lines }; LY.ptr = 0; markDirty();
+function lcsPairs(A, B) {
+  const n = A.length, m = B.length; if (!n || !m || n * m > 2e7) return [];
+  const T = new Uint16Array((n + 1) * (m + 1)), w = m + 1, out = [];
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) T[i * w + j] = A[i] === B[j] ? T[(i + 1) * w + j + 1] + 1 : Math.max(T[(i + 1) * w + j], T[i * w + j + 1]);
+  for (let i = 0, j = 0; i < n && j < m;) { if (A[i] === B[j]) out.push([i++, j++]); else if (T[(i + 1) * w + j] >= T[i * w + j + 1]) i++; else j++; }
+  return out;
 }
+const wordsOf = t => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').match(/[\p{L}\p{N}]+/gu) || [];
+// fin d'une ligne calée : début de la suivante, quatre mesures au plus
+function lyrEnd(l, lines) {
+  let z = l.b + W.bpb * 4; lines.forEach(x => { if (isSung(x) && x.b != null && x.b > l.b && x.b < z) z = x.b; });
+  return Math.min(z, W.beats.length - 1);
+}
+// place d'un mot à l'intérieur d'une ligne calée, d'après les syllabes qui le précèdent
+function lyrCut(l, lines, before, after) {
+  const x = sylOf(before), y = sylOf(after), z = lyrEnd(l, lines);
+  return clamp(l.b + Math.round((z - l.b) * 0.9 * x / (x + y)), Math.min(l.b + 1, z), Math.max(l.b, z));
+}
+// reporte le calage de `src` sur un nouveau texte : une ligne corrigée, coupée ou fusionnée garde sa place
+function carryTiming(src, rows) {
+  const O = src.filter(isSung), N = []; rows.forEach((t, i) => { if (t && !SECRE.test(t)) N.push({ t, i }); });
+  const out = rows.map(() => null), key = t => wordsOf(t).join(' ');
+  const give = (j, o) => { if (o.b != null) out[N[j].i] = { b: o.b, a: o.a }; };
+  const hunk = (a, z, p, q) => {
+    if (a >= z || p >= q) return;
+    const OW = [], NW = [], got = new Array(q - p).fill(null), used = new Set();
+    for (let i = a; i < z; i++) wordsOf(O[i].t).forEach((x, k) => OW.push({ x, i, k }));
+    for (let j = p; j < q; j++) wordsOf(N[j].t).forEach((x, k) => NW.push({ x, j, k }));
+    const by = {}; lcsPairs(OW.map(o => o.x), NW.map(o => o.x)).forEach(([u, v]) => { (by[NW[v].j] = by[NW[v].j] || []).push([OW[u], NW[v].k]); });
+    for (let j = p; j < q; j++) {
+      const ms = by[j] || []; if (!ms.length || ms.length < 0.4 * wordsOf(N[j].t).length) continue;
+      const [ow, k] = ms[0], o = O[ow.i], shared = used.has(ow.i); got[j - p] = ow.i; ms.forEach(m => used.add(m[0].i));
+      if (!shared) { give(j, o); continue; } // sinon, une ligne précédente a pris le début : coupure
+      if (o.b == null) continue;
+      const ws = o.t.split(/\s+/), tot = wordsOf(o.t).length, at = clamp(Math.round(ws.length * Math.max(1, ow.k - k) / tot), 1, Math.max(1, ws.length - 1));
+      out[N[j].i] = { b: lyrCut(o, src, ws.slice(0, at).join(' '), ws.slice(at).join(' ') || 'a'), a: 1 };
+    }
+    // lignes entièrement réécrites : s'il y en a autant d'un côté que de l'autre, elles se remplacent une à une
+    for (let j = 0, po = a; j < got.length;) {
+      if (got[j] != null) { po = got[j] + 1; j++; continue; }
+      let e = j; while (e < got.length && got[e] == null) e++;
+      const no = e < got.length ? got[e] : z, free = []; for (let i = po; i < no; i++) if (!used.has(i)) free.push(i);
+      if (free.length === e - j) free.forEach((i, x) => give(p + j + x, O[i]));
+      j = e;
+    }
+  };
+  let oi = 0, ni = 0;
+  lcsPairs(O.map(l => key(l.t)), N.map(x => key(x.t))).concat([[O.length, N.length]]).forEach(([i, j]) => { hunk(oi, i, ni, j); if (i < O.length) give(j, O[i]); oi = i + 1; ni = j + 1; });
+  return out;
+}
+// renvoie le nombre de lignes chantées qui n'ont pas de place dans la musique
+function setLyricsText(txt) {
+  const rows = []; txt.replace(/\r/g, '').split('\n').map(s => s.trim().slice(0, 160)).slice(0, 400).forEach(t => { if (t || (rows.length && rows[rows.length - 1])) rows.push(t); });
+  while (rows.length && !rows[rows.length - 1]) rows.pop();
+  const at = carryTiming(lyrLines(), rows);
+  W.lyrics = { lines: rows.map((t, i) => { const o = { t, b: at[i] ? at[i].b : null }; if (at[i] && at[i].a) o.a = 1; return o; }) };
+  LY.ptr = 0; LY.sel = -1; markDirty();
+  return lyrLines().filter(l => isSung(l) && l.b == null).length;
+}
+// paroles telles qu'elles sont dans la bibliothèque, en secondes (la grille peut changer entre-temps)
+function lyrSnap(S) { return S.lyrics && Array.isArray(S.lyrics.lines) ? S.lyrics.lines.map(l => ({ t: l.t, s: l.b == null ? null : S.beats[clamp(l.b, 0, S.beats.length - 1)], a: l.a })) : null; }
+const lyrFromSnap = P => P.map(p => { const o = { t: p.t, b: p.s == null ? null : nearestBeat(p.s) }; if (p.a && o.b != null) o.a = 1; return o; });
 function lineAt(k) { const L = lyrLines(); let cur = -1; for (let i = 0; i < L.length; i++) if (isSung(L[i]) && L[i].b != null && L[i].b <= k && (cur < 0 || L[i].b >= L[cur].b)) cur = i; return cur; }
 function nextSynced(i) { const L = lyrLines(); let best = -1; for (let q = 0; q < L.length; q++) if (isSung(L[q]) && L[q].b != null && (i < 0 || L[q].b > L[i].b) && (best < 0 || L[q].b < L[best].b)) best = q; return best; }
 function showLyricNow(k) {
   const box = $('#nlyr'), L = lyrLines();
+  if (LY.stop != null && !audio.paused && k >= LY.stop) { if (k < LY.stop + 4) audio.pause(); LY.stop = null; }
   if (!L.some(l => isSung(l) && l.b != null)) { box.hidden = true; return; }
   const i = lineAt(k), n = nextSynced(i);
   if (i === NOW.li && n === NOW.ln) return; NOW.li = i; NOW.ln = n;
   box.hidden = false;
   $('#nly1').textContent = i >= 0 ? L[i].t : n >= 0 ? L[n].t : '';
   $('#nly2').textContent = i >= 0 && n >= 0 ? L[n].t : '';
-  if (!$('#lyr').hidden && LY.mode !== 'text') $$('#lylist [data-i], #lyread [data-i]').forEach(li => { const on = +li.dataset.i === i; if (on !== li.classList.contains('on')) { li.classList.toggle('on', on); if (on && !audio.paused && li.offsetParent) li.scrollIntoView({ block: 'center', behavior: RM ? 'auto' : 'smooth' }); } });
+  if (!$('#lyr').hidden && LY.mode !== 'text') $$('#lylist [data-i], #lyread [data-i]').forEach(li => { const on = +li.dataset.i === i; if (on !== li.classList.contains('on')) { li.classList.toggle('on', on); if (on && !audio.paused && li.offsetParent && !(LY.mode === 'fix' && (LY.sel >= 0 || LY.tap))) li.scrollIntoView({ block: 'center', behavior: RM ? 'auto' : 'smooth' }); } });
 }
+const lyrPlace = l => l.b == null ? 'à placer' : 'Mesure ' + (barOf(l.b) || 1) + (posOf(l.b) ? ', temps ' + (posOf(l.b) + 1) : '');
 function renderLyrPanel() {
   if (!W) return;
-  $$('#lymode button').forEach(b => b.classList.toggle('on', b.dataset.m === LY.mode));
-  $('#lyread').hidden = LY.mode !== 'read'; $('#lytext').hidden = LY.mode !== 'text'; $('#lysync').hidden = LY.mode !== 'sync';
-  if (LY.mode === 'read') { renderRead(); return; }
-  if (LY.mode === 'text') { $('#lyta').value = lyrLines().map(l => l.t).join('\n'); return; }
   const L = lyrLines();
-  if (!L.length) { $('#lylist').innerHTML = '<li class="hd">Ajoute d\'abord le texte dans l\'onglet « Texte ».</li>'; return; }
-  $('#lylist').innerHTML = L.map((l, i) => !l.t ? '' : SECRE.test(l.t) ? `<li class="hd">${esc(l.t)}</li>` : `<li data-i="${i}" class="${i === LY.ptr ? 'ptr' : ''}"><span class="lt">${l.b != null ? 'Mesure ' + (barOf(l.b) || 1) + (l.a ? ' · auto' : '') : 'à caler'}</span><span class="tx">${esc(l.t)}</span></li>`).join('');
-  const p = $(`#lylist li[data-i="${LY.ptr}"]`); if (p) p.scrollIntoView({ block: 'nearest' });
+  $('#sbody').dataset.lym = LY.mode; $$('#lymode button').forEach(b => b.classList.toggle('on', b.dataset.m === LY.mode));
+  $('#lyread').hidden = LY.mode !== 'read'; $('#lytext').hidden = LY.mode !== 'text'; $('#lyfix').hidden = LY.mode !== 'fix';
+  if (LY.mode === 'read') { renderRead(); return; }
+  if (LY.mode === 'text') { if (document.activeElement !== $('#lyta')) { LY.src = L.map(l => l.t).join('\n'); $('#lyta').value = LY.src; } return; }
+  if (!L[LY.sel] || !L[LY.sel].t) LY.sel = -1;
+  const free = L.filter(l => isSung(l) && l.b == null).length, ia = iaLines(W).length, sv = W.lyrSaved;
+  $('#lytapon').setAttribute('aria-pressed', String(LY.tap)); $('#lytapbar').hidden = !LY.tap; $('#lytapon').disabled = !L.some(isSung);
+  $('#lymorebtn').setAttribute('aria-expanded', String(LY.more)); $('#lymore').hidden = !LY.more;
+  $('#lyauto').hidden = !free; $('#lyauto').textContent = `Placer ${free > 1 ? 'les ' + free + ' lignes' : 'la ligne'} sans repère`;
+  $('#lyre').hidden = !L.some(isSung); $('#lyre').textContent = ia ? "Reprendre le calage de l'IA" : 'Tout recaler sur la voix';
+  $('#lyback').hidden = !(sv && sv.some(l => l.t) && JSON.stringify(lyrFromSnap(sv)) !== JSON.stringify(L.map(l => { const o = { t: l.t, b: l.b }; if (l.a && l.b != null) o.a = 1; return o; })));
+  $('#lyhint').textContent = LY.tap ? 'Lance la lecture et touche le bouton au moment où chaque ligne commence. Touche une ligne pour repartir de là.' : 'Touche une ligne pour corriger ses mots ou sa place. Les autres lignes ne bougent pas.';
+  if (!L.some(l => l.t)) { $('#lylist').innerHTML = '<li class="none">Pas encore de paroles : colle-les dans « Tout le texte ».</li>'; return; }
+  if ($('#lyinp')) $('#lyinp').id = ''; // zone remplacée : elle ne doit plus rien enregistrer en disparaissant
+  let pb = -1;
+  $('#lylist').innerHTML = L.map((l, i) => {
+    if (!l.t) return '<li class="br" aria-hidden="true"></li>';
+    const sung = isSung(l), late = sung && l.b != null && l.b < pb; if (sung && l.b != null) pb = Math.max(pb, l.b);
+    if (i === LY.sel && !LY.tap) return lyrEditor(l, i, sung);
+    if (!sung) return `<li class="hd" data-i="${i}">${esc(l.t)}</li>`;
+    return `<li data-i="${i}" class="${LY.tap && i === LY.ptr ? 'ptr' : ''}${l.b == null || late ? ' todo' : ''}"><span class="lt">${lyrPlace(l)}${late ? ' · ordre ?' : ''}</span><span class="tx">${esc(l.t)}</span></li>`;
+  }).join('');
+  if (LY.tap) { const p = L[LY.ptr] && isSung(L[LY.ptr]) ? L[LY.ptr] : null; $('#lytapt').textContent = p ? p.t : 'Toutes les lignes sont passées.'; $('#lytap').disabled = !p; }
+  const p = $(LY.tap ? `#lylist li[data-i="${LY.ptr}"]` : '#lylist li.sel'); if (p) p.scrollIntoView({ block: 'nearest' });
+}
+function lyrEditor(l, i, sung) {
+  const b = (a, t, x) => `<button type="button" class="btn sm" data-ly="${a}"${x || ''}>${t}</button>`;
+  return `<li class="sel" data-i="${i}"><textarea id="lyinp" data-i="${i}" rows="2" maxlength="160" spellcheck="false" aria-label="Texte de la ligne">${esc(l.t)}</textarea>`
+    + (sung ? `<div class="lyrow"><b class="lt">${lyrPlace(l)}${l.a ? ' · auto' : ''}</b>${l.b != null ? b('-', '−', ' aria-label="Un temps plus tôt"') + b('+', '+', ' aria-label="Un temps plus tard"') + b('play', 'Écouter') : ''}${b('here', 'Commence ici')}</div>` : '')
+    + `<div class="lyrow">${sung ? b('cut', 'Couper au curseur') + b('join', 'Joindre la suivante') : ''}${b('gap', i > 0 && !lyrLines()[i - 1].t ? 'Coller à la strophe' : 'Nouvelle strophe', i ? '' : ' hidden')}${b('add', 'Ajouter dessous')}${b('del', 'Supprimer')}</div>`
+    + `<div class="lyrow end">${b('ok', 'Terminé')}<button type="button" class="btn sm pri" data-ly="next">Ligne suivante</button></div></li>`;
 }
 // lecture : les accords au-dessus de chaque ligne chantée
 function renderRead() {
@@ -1037,22 +1117,113 @@ function setTab(t) {
   if (t === 'inst' && !isPhone()) t = 'grid';
   $('#sbody').dataset.tab = t; $$('#stabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === t)));
   if (t !== 'grid' && TL.sel >= 0) { TL.sel = -1; renderEditor(); TL.need = true; }
-  $('#lyr').hidden = t !== 'lyr'; if (t === 'lyr' && W) renderLyrPanel();
+  commitLine(); commitText(); LY.tap = false; $('#lyr').hidden = t !== 'lyr'; if (t === 'lyr' && W) renderLyrPanel();
   $('#panes').scrollTop = 0;
   if (W) requestAnimationFrame(() => { if (t === 'inst' || !isPhone()) renderInst(); if (t === 'grid') { sizeTL(); GRID.cur = null; markGridBar(true); } });
 }
 function placeInst() { const p = $('.p-inst'), to = isPhone() ? $('#panes') : $('#aside'); if (p.parentElement !== to) to.appendChild(p); if (!isPhone() && $('#sbody').dataset.tab === 'inst') setTab('grid'); }
 $('#stabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) setTab(b.dataset.tab); });
-$('#lymode').addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (!b) return; if (LY.mode === 'text' && b.dataset.m !== 'text' && $('#lyta').value.trim() !== lyrLines().map(l => l.t).join('\n').trim()) setLyricsText($('#lyta').value); LY.mode = b.dataset.m; renderLyrPanel(); });
-$('#lysave').addEventListener('click', () => { if (!W) return; pushUndo(); setLyricsText($('#lyta').value); NOW.li = -2; renderGrid(); toast('Texte validé : touche « Caler automatiquement » pour placer les lignes sur la musique.', 4000); LY.mode = 'sync'; renderLyrPanel(); });
+$('#lymode').addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (!b) return; commitLine(); commitText(); LY.mode = b.dataset.m; LY.tap = false; renderLyrPanel(); });
+// le texte tapé est gardé dès qu'on quitte la zone (bouton, onglet, Enregistrer…), toujours annulable
+function commitText() {
+  if (!W || LY.mode !== 'text') return -1;
+  const v = $('#lyta').value; if (v.trim() === LY.src.trim()) return -1;
+  pushUndo(); LY.src = v; const n = setLyricsText(v); lyrShow();
+  return n;
+}
+function commitLine() {
+  const ta = $('#lyinp'); if (!ta || !W) return;
+  const l = lyrLines()[+ta.dataset.i], t = ta.value.replace(/\s+/g, ' ').trim().slice(0, 160);
+  if (!l || LY.sel !== +ta.dataset.i || l.t === t) return;
+  if (!t) { ta.value = l.t; return; } // une ligne se retire avec « Supprimer »
+  pushUndo(); l.t = t; markDirty(); lyrShow();
+}
+function lyrShow() { NOW.li = -2; renderGrid(); updateNow(true); TL.need = true; }
+function lyrDo(fn) { pushUndo(); fn(lyrLines()); markDirty(); lyrShow(); renderLyrPanel(); }
+$('#lyta').addEventListener('change', commitText);
+$('#lysave').addEventListener('click', () => {
+  if (!W) return; commitText(); const n = lyrLines().filter(l => isSung(l) && l.b == null).length;
+  toast(!lyrLines().length ? 'Aucune parole.' : n ? `Texte validé. ${n} ligne${n > 1 ? 's' : ''} à placer : touche « Plus », puis « Placer ».` : 'Texte validé, toutes les lignes ont gardé leur place.', 4500);
+  LY.mode = 'fix'; LY.more = !!n; renderLyrPanel();
+});
+$('#lylist').addEventListener('focusout', e => { if (e.target.id === 'lyinp') commitLine(); });
+$('#lylist').addEventListener('mousedown', e => { if (e.target.closest('[data-ly]')) e.preventDefault(); }); // garde le curseur dans le texte
+$('#lylist').addEventListener('keydown', e => {
+  if (e.target.id !== 'lyinp') return;
+  if (e.key === 'Enter') { e.preventDefault(); lyrAct('next'); const t = $('#lyinp'); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }
+  else if (e.key === 'Escape') { e.stopPropagation(); lyrAct('ok'); }
+});
+$('#lylist').addEventListener('click', e => {
+  if (!W) return;
+  const a = e.target.closest('[data-ly]'); if (a) { lyrAct(a.dataset.ly); return; }
+  const li = e.target.closest('li[data-i]'); if (!li || li.classList.contains('sel')) return;
+  commitLine(); lyrPick(+li.dataset.i);
+});
+function lyrPick(i) {
+  const l = lyrLines()[i]; LY.stop = null; LY.sel = i; if (l && isSung(l)) LY.ptr = i;
+  if (l && l.b != null && !(LY.tap && !audio.paused)) seek(bt(l.b));
+  renderLyrPanel();
+}
+function lyrAct(a) {
+  const ta = $('#lyinp'), cur = ta ? ta.selectionStart : 0, raw = ta ? ta.value : '';
+  commitLine();
+  const L = lyrLines(), i = LY.sel, l = L[i]; if (!l) return;
+  const nxt = j => { j++; while (j < L.length && !L[j].t) j++; return j < L.length ? j : -1; };
+  if (a === 'ok') { LY.sel = -1; renderLyrPanel(); }
+  else if (a === 'next') { const j = nxt(i); if (j < 0) { LY.sel = -1; renderLyrPanel(); } else lyrPick(j); }
+  else if (a === '-' || a === '+') { lyrDo(() => { l.b = clamp(l.b + (a === '+' ? 1 : -1), 0, W.beats.length - 1); delete l.a; }); seek(bt(l.b)); }
+  else if (a === 'here') lyrDo(() => { l.b = nearestBeat(Math.max(0, (audio.currentTime || 0) - (audio.paused ? 0 : 0.12))); delete l.a; });
+  else if (a === 'play') { if (!audio.paused) audio.pause(); seek(bt(l.b)); LY.stop = lyrEnd(l, L); togglePlay(); }
+  else if (a === 'cut') {
+    const lo = raw.lastIndexOf(' ', cur - 1) + 1, hi = raw.indexOf(' ', cur), at = cur === 0 || cur >= raw.length ? cur : cur - lo <= (hi < 0 ? raw.length : hi) - cur ? lo : hi < 0 ? raw.length : hi; // jamais au milieu d'un mot
+    const x = raw.slice(0, at).replace(/\s+/g, ' ').trim(), y = raw.slice(at).replace(/\s+/g, ' ').trim();
+    if (!x || !y) { toast('Place le curseur dans le texte, là où la ligne doit être coupée.', 3500); if (ta) ta.focus(); return; }
+    lyrDo(() => { const n = { t: y[0].toUpperCase() + y.slice(1), b: l.b == null ? null : lyrCut(l, L, x, y) }; if (n.b != null) n.a = 1; l.t = x; L.splice(i + 1, 0, n); LY.sel = i + 1; LY.ptr = i + 1; });
+  }
+  else if (a === 'join') {
+    const j = nxt(i); if (j < 0 || !isSung(L[j])) { toast("Il n'y a pas de ligne chantée juste après."); return; }
+    const t = l.t + ' ' + L[j].t; if (t.length > 160) { toast('Les deux lignes ensemble sont trop longues (160 caractères maximum).', 3500); return; }
+    lyrDo(() => { l.t = t; if (l.b == null && L[j].b != null) { l.b = L[j].b; if (L[j].a) l.a = 1; } L.splice(i + 1, j - i); });
+  }
+  else if (a === 'gap') lyrDo(() => { if (!L[i - 1].t) { L.splice(i - 1, 1); LY.sel = i - 1; } else { L.splice(i, 0, { t: '', b: null }); LY.sel = i + 1; } LY.ptr = LY.sel; });
+  else if (a === 'add') { lyrDo(() => { L.splice(i + 1, 0, { t: 'Nouvelle ligne', b: null }); LY.sel = LY.ptr = i + 1; }); const t = $('#lyinp'); if (t) { t.focus(); t.select(); } }
+  else if (a === 'del') {
+    lyrDo(() => {
+      L.splice(i, 1); // et pas deux lignes vides de suite
+      for (let q = L.length - 1; q >= 0; q--) if (!L[q].t && (q === 0 || q === L.length - 1 || !L[q - 1].t)) L.splice(q, 1);
+      LY.sel = -1; LY.ptr = 0;
+    }); toast('Ligne supprimée. « Annuler » la remet.', 3000);
+  }
+}
+$('#lyundo').addEventListener('click', () => { commitLine(); undo(); });
+$('#lymorebtn').addEventListener('click', () => { LY.more = !LY.more; renderLyrPanel(); });
+$('#lytapon').addEventListener('click', () => {
+  if (!W) return; commitLine(); LY.tap = !LY.tap;
+  if (LY.tap) { const L = lyrLines(); let i = LY.sel >= 0 && isSung(L[LY.sel]) ? LY.sel : L.findIndex(l => isSung(l) && l.b == null); if (i < 0) i = L.findIndex(isSung); LY.ptr = i; LY.sel = -1; const p = L.slice(0, i).filter(l => isSung(l) && l.b != null).pop(); seek(p ? bt(p.b) : L[i].b != null ? bt(Math.max(0, L[i].b - W.bpb)) : 0); }
+  renderLyrPanel();
+});
+$('#lyback').addEventListener('click', async () => {
+  if (!W || !W.lyrSaved || !(await askConfirm('Revenir aux paroles enregistrées dans la bibliothèque ? Tes changements de paroles non enregistrés seront retirés (tu pourras annuler).', 'Revenir'))) return;
+  lyrDo(() => { W.lyrics = { lines: lyrFromSnap(W.lyrSaved) }; LY.sel = -1; LY.ptr = 0; LY.tap = false; }); toast('Paroles enregistrées remises.', 2500);
+});
+// garde le texte, reprend la place de chaque ligne d'après l'IA (ou, sans IA, d'après la voix)
+$('#lyre').addEventListener('click', async () => {
+  if (!W) return; const src = iaLines(W);
+  if (!src.length) { if (await askConfirm('Tout recaler remplace la place de toutes les lignes, même celles placées à la main (tu pourras annuler).', 'Recaler')) autoSync(true); return; }
+  const at = carryTiming(src, lyrLines().map(l => l.t)), n = at.filter(Boolean).length;
+  if (!n) { toast("Le texte est trop différent de celui de l'IA : rien n'a été changé.", 4000); return; }
+  if (!(await askConfirm(`Reprendre le calage de l'IA pour ${n} ligne${n > 1 ? 's' : ''} ? Les mots ne changent pas (tu pourras annuler).`, 'Reprendre'))) return;
+  lyrDo(L => L.forEach((l, i) => { if (at[i]) { l.b = at[i].b; l.a = 1; } }));
+  const m = lyrLines().filter(l => isSung(l)).length - n;
+  toast(`${n} ligne${n > 1 ? 's' : ''} recalée${n > 1 ? 's' : ''}${m > 0 ? `, ${m} laissée${m > 1 ? 's' : ''} où elle${m > 1 ? 's' : ''} étai${m > 1 ? 'en' : ''}t` : ''}.`, 4000);
+});
 function lyrTap() {
-  if (!W) return; const L = lyrLines();
+  if (!W || !LY.tap) return; const L = lyrLines();
   let i = LY.ptr; while (i < L.length && !isSung(L[i])) i++;
-  if (i >= L.length) { toast('Toutes les lignes sont calées.', 2000); return; }
-  if (audio.paused) { toast('Lance la lecture, puis touche « Ligne suivante » quand la ligne commence.', 3000); return; }
-  L[i].b = nearestBeat(Math.max(0, (audio.currentTime || 0) - 0.12)); delete L[i].a;
+  if (i >= L.length) return;
+  if (audio.paused) { toast('Lance la lecture, puis touche le bouton quand la ligne commence.', 3000); return; }
   let n = i + 1; while (n < L.length && !isSung(L[n])) n++;
-  LY.ptr = n; markDirty(); NOW.li = -2; renderLyrPanel(); renderGrid();
+  LY.ptr = n; lyrDo(() => { L[i].b = nearestBeat(Math.max(0, (audio.currentTime || 0) - 0.12)); delete L[i].a; });
 }
 $('#lytap').addEventListener('click', lyrTap);
 // synchro automatique : repère la voix (centre du mix, vibrato) puis place les lignes
@@ -1079,24 +1250,26 @@ async function voiceOf(S) {
 }
 const sylOf = t => Math.max(1, (t.toLowerCase().match(/[aeiouyàâäéèêëîïôöùûüœæ]+/g) || []).length);
 let AUTOSYNC = false;
-$('#lyauto').addEventListener('click', async () => {
+$('#lyauto').addEventListener('click', () => autoSync(false));
+// place sur la voix les lignes sans repère (ou toutes) ; les lignes déjà placées ne bougent pas
+async function autoSync(all) {
   if (!W || AUTOSYNC) return;
   const L = lyrLines(), idx = []; L.forEach((l, i) => { if (isSung(l)) idx.push(i); });
-  if (!idx.length) { toast("Ajoute d'abord le texte dans l'onglet « Texte ».", 3000); return; }
+  if (!idx.length) { toast("Ajoute d'abord les paroles dans « Tout le texte ».", 3000); return; }
   if (!W.file) { toast("L'audio de ce chant n'est pas encore chargé.", 3000); return; }
   AUTOSYNC = true; audio.pause(); showLoading('Repérage de la voix…');
   try {
     const v = await voiceOf(W);
-    const lines = idx.map((i, k) => { const l = L[i], nx = L[i + 1]; return { syl: sylOf(l.t), brk: !nx || !nx.t || SECRE.test(nx.t), at: (l.b != null && !l.a) ? bt(l.b) : null }; });
+    const lines = idx.map((i, k) => { const l = L[i], nx = L[i + 1]; return { syl: sylOf(l.t), brk: !nx || !nx.t || SECRE.test(nx.t), at: (l.b != null && !all) ? bt(l.b) : null }; });
     const path = window.KadansAlign(v.cands, lines, { dur: W.dur || audio.duration || 0, act: v.act, fps: v.fps });
     if (!path || path.every(x => x == null)) { toast("Je n'ai pas réussi à repérer la voix sur ce chant : cale les lignes à la main.", 5000); return; }
     pushUndo();
     let n = 0; idx.forEach((i, k) => { const l = L[i]; if (lines[k].at != null || path[k] == null) return; l.b = nearestBeat(path[k] + 0.1); l.a = 1; n++; });
-    LY.ptr = 0; markDirty(); NOW.li = -2; renderLyrPanel(); renderGrid();
-    toast(`${n} ligne${n > 1 ? 's' : ''} calée${n > 1 ? 's' : ''} automatiquement : écoute pour vérifier, et corrige une ligne en la touchant puis « Ligne suivante ».`, 6000);
+    LY.ptr = 0; markDirty(); lyrShow(); renderLyrPanel();
+    toast(`${n} ligne${n > 1 ? 's' : ''} placée${n > 1 ? 's' : ''} d'après la voix : écoute pour vérifier.`, 5000);
   } catch (e) { toast(e && e.u ? e.u : 'Le repérage de la voix a échoué.', 4000); }
   finally { AUTOSYNC = false; hideLoading(); }
-});
+}
 // dictée : lire les paroles à voix haute pour les écrire
 // API Web Speech du navigateur (Chrome, Edge, Safari), avec la même interface que l'ancienne dictée
 function makeDictation() {
@@ -1127,7 +1300,7 @@ function makeDictation() {
 let DICT = makeDictation(), DICTON = false;
 (() => { if (!DICT) return; $('#lydict').hidden = false;
   DICT.onFinal(({ text }) => { const ta = $('#lyta'), t = String(text || '').trim(); if (!t) return; ta.value = ta.value.replace(/[ \t]*$/, '') + (ta.value && !/\n$/.test(ta.value) ? '\n' : '') + t + '\n'; ta.scrollTop = ta.scrollHeight; });
-  DICT.onState(({ state }) => { DICTON = state === 'listening'; $('#lydict').textContent = DICTON ? 'Arrêter la dictée' : 'Dicter au micro'; $('#lydict').classList.toggle('pri', DICTON); });
+  DICT.onState(({ state }) => { DICTON = state === 'listening'; $('#lydict').textContent = DICTON ? 'Arrêter la dictée' : 'Dicter au micro'; $('#lydict').classList.toggle('pri', DICTON); if (!DICTON) commitText(); });
 })();
 $('#lydict').addEventListener('click', () => {
   if (!DICT) return;
@@ -1135,8 +1308,7 @@ $('#lydict').addEventListener('click', () => {
   DICT.start().catch(err => { const c = err && (err.code || err.message || ''); if (/not_granted/.test(c)) { $('#lydict').hidden = true; toast("Micro refusé : tu peux toujours coller ou taper le texte.", 4000); } });
   toast('Lis une ligne, fais une petite pause : chaque phrase devient une ligne. Laisse une ligne vide entre les strophes.', 5000);
 });
-$('#lylist').addEventListener('click', e => { const li = e.target.closest('li[data-i]'); if (!li) return; LY.ptr = +li.dataset.i; const l = lyrLines()[LY.ptr]; if (l.b != null) seek(bt(l.b)); renderLyrPanel(); });
-$('#lyclear').addEventListener('click', async () => { if (!W || !(await askConfirm('Effacer le calage de toutes les lignes ? Le texte est conservé.', 'Effacer'))) return; pushUndo(); lyrLines().forEach(l => { l.b = null; }); LY.ptr = 0; markDirty(); NOW.li = -2; renderLyrPanel(); renderGrid(); });
+$('#lyclear').addEventListener('click', async () => { if (!W || !(await askConfirm('Effacer le calage de toutes les lignes ? Le texte est conservé.', 'Effacer'))) return; lyrDo(L => L.forEach(l => { l.b = null; delete l.a; })); LY.ptr = 0; });
 function wordsSim(a, b) { const A = new Set(a.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean)), B = new Set(b.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean)); let n = 0; A.forEach(w => { if (B.has(w)) n++; }); return n / (Math.max(A.size, B.size) || 1); }
 $('#lystruct').addEventListener('click', () => {
   if (!W) return;
@@ -1265,7 +1437,7 @@ function updateDoubt() {
   b.hidden = !n; b.textContent = `À vérifier (${n})`;
 }
 $('#bdoubt').addEventListener('click', () => { if (!W) return; if (!editing()) setEdit(true); nextDoubt(); });
-function refreshAll() { if (!W) return; syncEdit(); NOW.li = -2; autoLevel(W); updateDoubt(); renderGrid(); NOW.ci = -2; NOW.bi = -1; IV.prev = null; renderHead(); renderTools(); renderEditor(); updateNow(true); TL.need = true; if (!$('#lyr').hidden && LY.mode === 'read') renderRead(); }
+function refreshAll() { if (!W) return; syncEdit(); NOW.li = -2; autoLevel(W); updateDoubt(); renderGrid(); NOW.ci = -2; NOW.bi = -1; IV.prev = null; renderHead(); renderTools(); renderEditor(); updateNow(true); TL.need = true; if (!$('#lyr').hidden) renderLyrPanel(); }
 function renderStudio() {
   $('#sempty').hidden = !!W; $('#sbody').hidden = !W; syncSong(); placeInst(); if (!W) $('#resume').hidden = true;
   if (!W) return;
@@ -1382,7 +1554,7 @@ document.addEventListener('keydown', e => {
   const tag = (e.target.tagName || '').toLowerCase();
   if (['input', 'textarea', 'select'].includes(tag)) return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
-  if (e.key === 'Enter' && !$('#lyr').hidden && LY.mode === 'sync' && tag !== 'button') { e.preventDefault(); lyrTap(); return; }
+  if (e.key === 'Enter' && !$('#lyr').hidden && LY.mode === 'fix' && LY.tap && tag !== 'button') { e.preventDefault(); lyrTap(); return; }
   if (e.key === ' ' && tag !== 'button') { e.preventDefault(); togglePlay(); }
   else if (e.key === 'ArrowLeft') { e.preventDefault(); gotoBar(-1); }
   else if (e.key === 'ArrowRight') { e.preventDefault(); gotoBar(1); }
@@ -1424,6 +1596,7 @@ function needAccount() {
   return '';
 }
 async function doSave() {
+  commitLine(); commitText();
   if (!W || SAVING) return;
   if (!canWrite()) { toast(K.on ? "Ce chant a été ajouté par quelqu'un d'autre : tu peux le travailler, pas l'enregistrer." : needAccount(), 5000); return; }
   const na = needAccount(); if (na) { toast(na, 5000); return; }
@@ -1490,7 +1663,7 @@ async function persistSong(S, say, force) {
   else { const v = await LV.updateSong(sid, row, force || S.ver); if (v) { S.ver = v; S.majPar = K.uid; } }
   if (fresh && K.partage) { S.ver = 1; S.majPar = K.uid; }
   S.remote = 0;
-  S.id = sid; S.pendingId = null; S.uid = owner; S.created = detail.created; S.by = detail.by; S.dirty = false;
+  S.id = sid; S.pendingId = null; S.uid = owner; S.created = detail.created; S.by = detail.by; S.dirty = false; S.lyrSaved = lyrSnap(S);
   return { fresh };
 }
 async function doDelete() {
@@ -1527,7 +1700,7 @@ async function setWorking(song, blob) {
   audio.pause();
   clearTimeout(IA.timer);
   if (W !== song) dropMedia(W);
-  $('#taudio').checked = false; LY.ptr = 0; LY.mode = 'read'; ED.all = null; ED.more = false; ED.on = null; $('#tools').hidden = true; setMenu(false);
+  $('#taudio').checked = false; LY.ptr = 0; LY.sel = -1; LY.tap = LY.more = false; LY.stop = null; LY.mode = 'read'; ED.all = null; ED.more = false; ED.on = null; $('#tools').hidden = true; setMenu(false);
   if (!Array.isArray(song.sections)) song.sections = [];
   W = song; W.file = W.file || blob; W.url = URL.createObjectURL(blob);
   W.shift = {}; W.stems = {}; W.stemBlob = {}; W.track = 'original';
@@ -1536,7 +1709,7 @@ async function setWorking(song, blob) {
   UNDO = []; TL.sel = -1; TL.view = -0.5; TL.follow = true; TL.pps = (innerWidth < 640 && PF.zoom === 90) ? 55 : PF.zoom; LOOP.on = false; LOOP.a = LOOP.b = 0; TR = 0;
   NOW.ci = -2; NOW.bi = -1; IV.prev = null; SCH.last = -1; SCH.pv = null;
   if (!W.peaks) { try { const ab = await blob.arrayBuffer(); const buf = await ac().decodeAudioData(ab); W.peaks = peaksOf(buf); if (!W.dur) W.dur = buf.duration; } catch (e) {} }
-  W.iaSeen = iaState(W.ia);
+  W.iaSeen = iaState(W.ia); W.lyrSaved = W.id ? lyrSnap(W) : null;
   if (W.iaSeen === 'fini' && !lyrLines().length && iaLines(W).length) applyIALyrics(true);
   setTab('grid'); renderStudio(); pollIA(); autoStems(W);
 }
@@ -1829,7 +2002,7 @@ function iaLines(S) {
 function applyIALyrics(auto) {
   const lines = iaLines(W); if (!lines.length) return false;
   if (!auto) pushUndo();
-  W.lyrics = { lines }; LY.ptr = 0; NOW.li = -2;
+  W.lyrics = { lines }; LY.ptr = 0; LY.sel = -1; LY.tap = false; NOW.li = -2;
   if (canOwn()) W.dirty = true; // chant d'un autre : les paroles s'affichent sans rien à enregistrer
   renderHead(); renderGrid(); updateNow(true); TL.need = true; if (!$('#lyr').hidden) { if (LY.mode === 'text' && auto) LY.mode = 'read'; renderLyrPanel(); }
   return true;

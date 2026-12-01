@@ -207,8 +207,15 @@ input[type=range]{accent-color:var(--acc)}
 .lyread small{display:block;font-size:14px;font-weight:650;color:var(--acc);letter-spacing:.01em;word-spacing:6px}
 .lylist{list-style:none;padding:0;margin:8px 0 0}
 .lylist li{display:flex;gap:12px;align-items:center;min-height:46px;padding:6px 10px;border-radius:10px;cursor:pointer;border:1px solid transparent}
-.lylist li .lt{font-size:13px;color:var(--mute);min-width:7.6em}
-.lylist li.hd{cursor:default;font-weight:650}.lylist li.ptr{border-color:var(--acc)}.lylist li.on{background:var(--accbg)}
+.lylist li .lt{font-size:13px;color:var(--mute);flex:none;width:10.5em}
+.lylist li.hd{font-weight:650}.lylist li.ptr{border-color:var(--acc)}.lylist li.on{background:var(--accbg)}.lylist li:is(.br,.none){min-height:14px;cursor:default;padding-block:0}.lylist li.none{min-height:46px;color:var(--mute)}
+[data-device=desktop] #sbody[data-tab=lyr]:is([data-lym=fix],[data-lym=text]) .aside{display:none}
+[data-device=phone] .lylist li[data-i]:not(.sel){flex-direction:column;align-items:flex-start;justify-content:center;gap:2px}[data-device=phone] .lylist li.br{min-height:8px}
+.lylist li.todo .lt{color:var(--warn);font-weight:600}.lylist li .tx{min-width:0;overflow-wrap:anywhere}
+.lylist li.sel{display:block;cursor:default;border-color:var(--acc);background:var(--surf);padding:10px}.lylist li.sel textarea{font-size:17px;resize:vertical}
+.lyrow{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px}.lyrow .lt{flex:1 1 9em;font-weight:600}.lyrow.end{justify-content:flex-end}.lyrow .btn{padding:0 12px}.lylist .lyrow .lt{color:var(--ink)}
+.lybar,.lymore{justify-content:flex-start;margin-top:0}.lymore{margin-top:8px;padding:10px;border-radius:12px;background:var(--surf2)}#lyhint{margin:10px 0 0}
+.lytapbar{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:12px;margin-top:10px;padding:10px;border:1px solid var(--acc);border-radius:12px;background:var(--surf)}.lytapbar span{flex:1;min-width:0;font-weight:600;overflow-wrap:anywhere}
 /* instrument */
 .inst-tabs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
 /* écrin sombre, dans les deux thèmes : l'instrument ressort comme sur une scène */

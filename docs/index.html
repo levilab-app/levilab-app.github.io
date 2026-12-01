@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wdth,wght@75..100,400..700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=20261201a">
+<link rel="stylesheet" href="app.css?v=20261201b">
 </head>
 <body>
 <header class="top">
@@ -123,20 +123,21 @@
 
       <div class="pane p-lyr">
         <div class="lyr" id="lyr" hidden>
-          <div class="seg wide" id="lymode" role="group" aria-label="Mode"><button type="button" data-m="read">Lire</button><button type="button" data-m="text">Écrire</button><button type="button" data-m="sync">Caler</button></div>
+          <div class="seg wide" id="lymode" role="group" aria-label="Mode"><button type="button" data-m="read">Lire</button><button type="button" data-m="fix">Corriger</button><button type="button" data-m="text">Tout le texte</button></div>
           <div id="lyread" class="lyread"></div>
           <div id="lytext" hidden>
-            <p class="mute sm">Une ligne par phrase chantée, une ligne vide entre les strophes. Tu peux écrire [Couplet], [Refrain], [Pré-refrain] ou [Pont] au-dessus d'une strophe.</p>
+            <p class="mute sm">Colle ou réécris tout le texte : les lignes reconnues gardent leur place dans la musique. Une ligne par phrase chantée, une ligne vide entre les strophes. Tu peux écrire [Couplet], [Refrain], [Pré-refrain] ou [Pont] au-dessus d'une strophe.</p>
             <div class="lyta-hd"><label class="lab" for="lyta">Texte du chant</label><button type="button" class="btn sm" id="lydict" hidden>Dicter au micro</button></div>
             <textarea id="lyta" rows="12" spellcheck="false"></textarea>
             <div class="acts" style="margin-top:10px"><button type="button" class="btn pri" id="lysave">Valider le texte</button><button type="button" class="btn" id="lyia" hidden>Reprendre les paroles de l'IA</button></div>
             <p class="mute sm" style="margin:12px 0 0">N'ajoute que des paroles que tu as le droit de partager : tous les membres les voient.</p>
           </div>
-          <div id="lysync" hidden>
-            <div class="acts"><button type="button" class="btn pri" id="lyauto">Caler automatiquement</button><button type="button" class="btn" id="lytap">Ligne suivante ↵</button></div>
-            <p class="mute sm" style="margin-top:10px">À la main : lance la lecture et touche « Ligne suivante » quand une ligne commence. Touche une ligne pour la corriger ; le calage automatique garde tes corrections.</p>
+          <div id="lyfix" hidden>
+            <div class="acts lybar"><button type="button" class="btn sm" id="lyundo">Annuler</button><button type="button" class="btn sm" id="lytapon" aria-pressed="false">Caler en écoutant</button><button type="button" class="btn sm" id="lymorebtn" aria-expanded="false" aria-controls="lymore">Plus</button></div>
+            <div class="acts lymore" id="lymore" hidden><button type="button" class="btn sm" id="lyauto">Placer les lignes sans repère</button><button type="button" class="btn sm" id="lyre">Reprendre le calage de l'IA</button><button type="button" class="btn sm" id="lyback">Revenir aux paroles enregistrées</button><button type="button" class="btn sm" id="lystruct">Créer les sections</button><button type="button" class="btn sm" id="lycopy">Copier accords + paroles</button><button type="button" class="btn sm" id="lyclear">Effacer le calage</button></div>
+            <p class="mute sm" id="lyhint"></p>
+            <div class="lytapbar" id="lytapbar" hidden><span id="lytapt"></span><button type="button" class="btn pri" id="lytap">Cette ligne commence</button></div>
             <ol class="lylist" id="lylist"></ol>
-            <div class="acts" style="margin-top:12px"><button type="button" class="btn sm" id="lystruct">Créer les sections</button><button type="button" class="btn sm" id="lycopy">Copier accords + paroles</button><button type="button" class="btn sm" id="lyclear">Effacer le calage</button></div>
           </div>
         </div>
       </div>
@@ -212,10 +213,10 @@
 <div class="loading" id="loading" hidden><div class="spin" aria-hidden="true"></div><span id="loadmsg">Chargement…</span></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script src="vendor/supabase.js"></script>
-<script src="config.js?v=20261201a"></script>
-<script src="cloud.js?v=20261201a"></script>
-<script src="worker.js?v=20261201a"></script>
-<script src="score.js?v=20261201a"></script>
-<script src="app.js?v=20261201a"></script>
+<script src="config.js?v=20261201b"></script>
+<script src="cloud.js?v=20261201b"></script>
+<script src="worker.js?v=20261201b"></script>
+<script src="score.js?v=20261201b"></script>
+<script src="app.js?v=20261201b"></script>
 </body>
 </html>
