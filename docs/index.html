@@ -102,7 +102,7 @@
       <button type="button" role="tab" data-tab="grid" aria-selected="true">Grille</button>
       <button type="button" role="tab" data-tab="lyr" aria-selected="false">Paroles</button>
       <button type="button" role="tab" data-tab="inst" aria-selected="false">Instrument</button>
-      <button type="button" role="tab" data-tab="mix" aria-selected="false">Pistes</button>
+      <button type="button" role="tab" data-tab="mix" aria-selected="false">Pistes</button><i class="stind" id="stind" aria-hidden="true"></i>
     </div>
 
     <div class="panes" id="panes">
@@ -169,6 +169,8 @@
           <label class="row sw"><span>Transposer aussi l'audio</span><input type="checkbox" id="taudio"></label>
           <label class="row sw"><span>Une couleur par degré</span><input type="checkbox" id="tdcol"></label>
           <label class="row sw"><span>Simplifier les accords</span><input type="checkbox" id="tsimp"></label>
+          <div class="row"><span>Animations</span><div class="seg" id="tanim" role="group" aria-label="Animations"><button type="button" data-v2="auto">Auto</button><button type="button" data-v2="on">Oui</button><button type="button" data-v2="off">Non</button></div></div>
+          <p class="mute sm" id="tanimh" hidden>Cet appareil demande moins d'animations : elles sont coupées. Choisis « Oui » pour les voir quand même.</p>
         </div>
       </div>
     </div>
