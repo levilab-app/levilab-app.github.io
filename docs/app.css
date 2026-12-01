@@ -3,10 +3,10 @@
    Instrument Sans : sa largeur variable fait tenir « Fa♯m7/Do♯ » dans une case de téléphone.
    Mobile d'abord : un chant ouvert occupe tout l'écran, la correction se fait au pouce sans cacher la grille. */
 :root{color-scheme:light;--bg:#f2f4f5;--surf:#fff;--surf2:#e8ebee;--line:#d7dce1;--ink:#14181d;--mute:#586270;--dim:#7b8593;
---acc:#2340d9;--onacc:#fff;--accbg:#e5e9fd;--warn:#8a5a00;--warnbg:#fbefd2;--warnln:#d9a53a;--ok:#0b6b4b;--okbg:#dcf1e8;--bad:#b3261e;--badbg:#fbe6e4;--brand:#2340d9;--cc:var(--acc);--d0:#6b7480;--d1:#2340d9;--d2:#0b7285;--d3:#7a3fc4;--d4:#2c7a2c;--d5:#c23a0a;--d6:#b5176f;--d7:#7a5c2e;
+--acc:#2340d9;--onacc:#fff;--accbg:#e5e9fd;--warn:#8a5a00;--warnbg:#fbefd2;--warnln:#d9a53a;--ok:#0b6b4b;--okbg:#dcf1e8;--bad:#b3261e;--badbg:#fbe6e4;--brand:#2340d9;--s0:#5f6b7a;--s1:#1f6fd1;--s2:#8a46c9;--s3:#c2410c;--s4:#0f7a55;--s5:#97700a;--s6:#5f6b7a;--s7:#7b8593;--cc:var(--acc);--d0:#6b7480;--d1:#2340d9;--d2:#0b7285;--d3:#7a3fc4;--d4:#2c7a2c;--d5:#c23a0a;--d6:#b5176f;--d7:#7a5c2e;
 --wk:#fff;--bk:#1b2027;--sh:0 1px 2px rgba(20,24,29,.06),0 8px 24px rgba(20,24,29,.08);--f:"Instrument Sans",system-ui,sans-serif;--safe:env(safe-area-inset-bottom)}
 @media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#101317;--surf:#181c22;--surf2:#232931;--line:#313944;--ink:#eef1f4;--mute:#a3adba;--dim:#7d8896;
---acc:#8fa2ff;--onacc:#0c1233;--accbg:#232b55;--d0:#a3adba;--d1:#8fa2ff;--d2:#5cc8dc;--d3:#c9a8ff;--d4:#7fd07f;--d5:#ff9e6b;--d6:#ff8cc6;--d7:#d8c090;--warn:#f0c469;--warnbg:#3a2f16;--warnln:#a67c24;--ok:#67d3a8;--okbg:#143a2c;--bad:#ff9a92;--badbg:#42201d;--wk:#e9edf1;--bk:#0a0c0f;--sh:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.35)}}
+--s0:#9aa6b5;--s1:#6cb1ff;--s2:#c79bf5;--s3:#ff9a6b;--s4:#63d3a1;--s5:#e6c05a;--s6:#9aa6b5;--s7:#7d8896;--acc:#8fa2ff;--onacc:#0c1233;--accbg:#232b55;--d0:#a3adba;--d1:#8fa2ff;--d2:#5cc8dc;--d3:#c9a8ff;--d4:#7fd07f;--d5:#ff9e6b;--d6:#ff8cc6;--d7:#d8c090;--warn:#f0c469;--warnbg:#3a2f16;--warnln:#a67c24;--ok:#67d3a8;--okbg:#143a2c;--bad:#ff9a92;--badbg:#42201d;--wk:#e9edf1;--bk:#0a0c0f;--sh:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.35)}}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 html,body{margin:0;height:100%}
@@ -151,8 +151,33 @@ input[type=range]{accent-color:var(--acc)}
 #tl{display:block;width:100%;height:220px;touch-action:pan-y;cursor:grab}#tl.drag{cursor:grabbing}
 .tlh{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 16px;margin:8px 2px 16px;font-size:13.5px;color:var(--mute)}
 [data-touch="1"] .kbhint{display:none}
+/* structure du chant */
+.struct{margin-bottom:12px}
+.strow{display:flex;align-items:center;gap:4px}
+.stl{flex:1;min-width:0;overflow-x:auto;scrollbar-width:none;overscroll-behavior-x:contain;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.stl::-webkit-scrollbar{display:none}
+.stin{display:flex;gap:3px;position:relative}
+.stb{position:relative;flex:1 0 auto;min-width:68px;height:48px;padding:0 8px 0 11px;border:0;border-radius:9px;background:var(--surf2);background:color-mix(in srgb,var(--k) 17%,var(--surf));text-align:left;cursor:pointer;overflow:hidden;line-height:1.2}
+.stb::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--k)}
+.stb b{display:block;font-size:13.5px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stb small{display:block;font-size:11.5px;color:var(--mute);white-space:nowrap}
+.stb i{position:absolute;left:0;right:0;bottom:0;height:4px;display:none}
+.stb.on{background:color-mix(in srgb,var(--k) 34%,var(--surf))}
+.stb.on i{display:block;background:linear-gradient(90deg,var(--k) var(--p,0%),transparent var(--p,0%))}
+.struct.edit .stin{display:block;height:56px}
+.struct.edit .stb{position:absolute;top:0;height:56px;min-width:0;padding:0 2px 0 12px;border-radius:4px}
+.struct.edit .stb.sel{box-shadow:inset 0 0 0 2.5px var(--ink)}
+.sth{position:absolute;top:0;height:56px;width:32px;margin-left:-16px;cursor:ew-resize;touch-action:none;z-index:2}
+.sth::after{content:"";position:absolute;left:11px;top:9px;width:10px;height:38px;border-radius:5px;background:var(--ink);box-shadow:0 0 0 2px var(--surf)}
+.stpan{margin-top:8px;padding:12px 14px 10px;border:1px solid var(--line);border-radius:16px;background:var(--surf)}
+.stch{margin-bottom:6px;position:relative}.stch .chip{border-left:4px solid var(--k);border-radius:10px}.stch .chip.on{background:var(--k);border-color:var(--k);color:var(--bg)}
+.strows{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:0 24px}
+.strows input{width:min(190px,56%)}.strows .tg{display:flex;align-items:center;gap:8px}
+.stpan :disabled{opacity:.4;cursor:default}
+.stacts{margin:10px 0 4px;flex-wrap:wrap}
 .gsec{margin-bottom:22px}
 .gsh{display:flex;align-items:center;gap:4px;min-height:44px}
+.gsec .gname::before{content:"";display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:8px;background:var(--k)}
 .gname{border:0;background:none;padding:0;min-height:44px;font-weight:650;font-size:16px;cursor:pointer}
 .gsh .mute{margin-left:8px}.gsh .ic{width:40px;height:40px}.gsh .ic .i{width:20px;height:20px}
 .gbars{display:grid;grid-template-columns:repeat(var(--cols,4),minmax(0,1fr));border-left:1px solid var(--line)}
@@ -388,6 +413,7 @@ input[type=range]{accent-color:var(--acc)}
 [data-device=phone] .kb{height:210px;min-width:860px}
 [data-device=phone] .editor:not([hidden]){flex:none;max-height:62dvh;overflow:auto;padding:8px 14px 10px;border-top:1px solid var(--line);border-radius:18px 18px 0 0;box-shadow:0 -6px 24px rgba(10,13,18,.12)}
 [data-device=phone] #sbody[data-edit="1"] :is(.now,.stabs,.info){display:none}
+[data-device=phone] #sbody[data-sec="1"] :is(.now,.stabs,.info,.vbar){display:none}[data-device=phone] .stacts .btn{flex:1 1 auto}
 [data-device=phone] #sbody[data-edit="1"] .panes{padding-top:4px}
 [data-device=phone] .transport{flex:none;padding:0 14px calc(6px + var(--safe))}
 [data-device=phone] .tp{grid-template-columns:auto 1fr auto}[data-device=phone] .tp-c{justify-content:center;gap:4px}

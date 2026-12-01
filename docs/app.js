@@ -23,7 +23,7 @@ const DEG = { 0:'1', 1:'♭2', 2:'2', 3:'♭3', 4:'3', 5:'4', 6:'♯4', 7:'5', 8
 const DNUM = { 0:1, 2:2, 4:3, 5:4, 7:5, 9:6, 11:7 };
 // couleurs lues dans app.css (thème clair ou sombre du téléphone)
 const TH = {}, MQ_DARK = matchMedia('(prefers-color-scheme: dark)');
-function readTheme() { const cs = getComputedStyle(document.documentElement); ['bg', 'surf', 'surf2', 'line', 'ink', 'mute', 'dim', 'acc', 'onacc', 'accbg', 'warn', 'warnbg', 'warnln', 'd0', 'd1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7'].forEach(k => { TH[k] = cs.getPropertyValue('--' + k).trim() || '#888'; }); }
+function readTheme() { const cs = getComputedStyle(document.documentElement); ['bg', 'surf', 'surf2', 'line', 'ink', 'mute', 'dim', 'acc', 'onacc', 'accbg', 'warn', 'warnbg', 'warnln', 'd0', 'd1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7', 's0', 's1', 's2', 's3', 's4', 's5', 's6', 's7'].forEach(k => { TH[k] = cs.getPropertyValue('--' + k).trim() || '#888'; }); }
 readTheme();
 MQ_DARK.addEventListener('change', () => { readTheme(); if (W) refreshAll(); });
 const Q = { '':[0,4,7], m:[0,3,7], '7':[0,4,7,10], m7:[0,3,7,10], maj7:[0,4,7,11], sus4:[0,5,7], sus2:[0,2,7], dim:[0,3,6], '6':[0,4,7,9], add9:[0,4,7,2], '9':[0,4,7,10,2], m9:[0,3,7,10,2], maj9:[0,4,7,11,2], '13':[0,4,7,10,9], m6:[0,3,7,9], '7sus4':[0,5,7,10], m7b5:[0,3,6,10], dim7:[0,3,6,9], aug:[0,4,8] };
@@ -214,14 +214,15 @@ function markDirty() { if (!W) return; W.dirty = true; renderHead(); }
 const snap = ch => JSON.stringify({ beats: W.beats, down: W.down, bpb: W.bpb, bpm: W.bpm, chords: ch || W.chords, key: W.key, keys: W.keys, sections: W.sections, lyrics: W.lyrics });
 let REDO = [];
 function pushUndo() { pendDrop(true); UNDO.push(snap()); if (UNDO.length > 200) UNDO.shift(); REDO = []; }
-function undo() { if (!W) return; if (PEND) { pendDrop(true); return; } if (!UNDO.length) return; REDO.push(snap()); Object.assign(W, JSON.parse(UNDO.pop())); TL.sel = -1; markDirty(); refreshAll(); toast('Modification annulée', 1500); }
-function redo() { if (!W) return; if (PEND) { pendDrop(true); return; } if (!REDO.length) return; UNDO.push(snap()); Object.assign(W, JSON.parse(REDO.pop())); TL.sel = -1; markDirty(); refreshAll(); toast('Modification rétablie', 1500); }
+function undo() { if (!W) return; if (PEND || secDirty()) { pendDrop(true); return; } if (SECM) secClose(); if (!UNDO.length) return; REDO.push(snap()); Object.assign(W, JSON.parse(UNDO.pop())); TL.sel = -1; markDirty(); refreshAll(); toast('Modification annulée', 1500); }
+function redo() { if (!W) return; if (PEND || secDirty()) { pendDrop(true); return; } if (SECM) secClose(); if (!REDO.length) return; UNDO.push(snap()); Object.assign(W, JSON.parse(REDO.pop())); TL.sel = -1; markDirty(); refreshAll(); toast('Modification rétablie', 1500); }
 
 /* ---------- garde-fous : rien n'est gardé sans « Appliquer » ---------- */
 let PEND = null; // changement d'accord en préparation : { base, sel }
 function pendBegin() { if (!PEND) { PEND = { base: JSON.stringify(W.chords), sel: TL.sel }; ED.t = performance.now(); } }
 function pendShow() { ED.t = performance.now(); if (PEND && JSON.stringify(W.chords) === PEND.base) PEND = null; preview(true); }
 function pendDrop(say) {
+  if (SECM) secClose(say);
   if (!PEND) return; const p = PEND; PEND = null; ED.all = null;
   W.chords = JSON.parse(p.base); if (TL.sel >= 0) TL.sel = p.sel; preview(false);
   if (say) toast("Changement non appliqué : l'accord est resté comme avant.", 3000);
@@ -259,7 +260,7 @@ function changesOf() {
   return out;
 }
 async function abandon() {
-  if (!W || !W.start) return; if (PEND) pendDrop(false);
+  if (!W || !W.start) return; pendDrop(false);
   const ch = changesOf().filter(x => !/^Nouvelle grille/.test(x));
   if (!ch.length) { toast("Tu n'as rien changé depuis l'ouverture ou le dernier enregistrement.", 3000); return; }
   if (!(await askConfirm("Abandonner tes corrections et revenir à l'ouverture du chant (ou au dernier enregistrement) ?", 'Abandonner', ch))) return;
@@ -278,7 +279,7 @@ function keepVersion(id, detail, by) {
   }
 }
 function openVersions() {
-  if (!W || !W.id) return; if (PEND) pendDrop(false);
+  if (!W || !W.id) return; pendDrop(false);
   const L = readHist()[W.id] || [], s = $('#sheet');
   s.innerHTML = `<div class="box" role="dialog" aria-modal="true" aria-labelledby="vsh"><h2 id="vsh">Versions précédentes</h2><p class="mute sm" style="margin:8px 0 12px">Versions de la bibliothèque vues sur cet appareil. En reprendre une ne change rien pour les autres tant que tu n'enregistres pas.</p>
     ${L.length ? `<ul class="vers">${L.map((v, i) => `<li><span><b>${esc(new Date(v.at).toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' }))}</b><small>${v.by ? 'par ' + esc(whoName(v.by)) + ' · ' : ''}${plur((v.d.chords || []).length, 'accord', 'accords')} · ${plur(((v.d.lyrics && v.d.lyrics.lines) || []).filter(l => l.t).length, 'ligne', 'lignes')}${v.d.ok ? ' · vérifiée' : ''}</small></span><button type="button" class="btn sm" data-v="${i}">Reprendre</button></li>`).join('')}</ul>` : '<p>Aucune version gardée pour ce chant.</p>'}
@@ -294,7 +295,7 @@ function openVersions() {
     } catch (e) { toast('Cette version est illisible.'); }
   }));
 }
-window.addEventListener('beforeunload', e => { if (W && (PEND || (W.dirty && UNDO.length))) { e.preventDefault(); e.returnValue = ''; } });
+window.addEventListener('beforeunload', e => { if (W && (PEND || secDirty() || (W.dirty && UNDO.length))) { e.preventDefault(); e.returnValue = ''; } });
 
 /* ---------- niveau automatique ---------- */
 const KSIG = [0, 5, 2, 3, 4, 1, 6, 1, 4, 3, 2, 5]; // nombre d'altérations de chaque tonalité majeure
@@ -771,7 +772,7 @@ function updateNow(force) {
     const j = nextChordFrom(ci, k);
     if (j >= 0) { const n = W.chords[j]; $('#xname').innerHTML = `${esc(clab(n))}<i class="dg" style="--k:${ccol(n)}">${esc(dsub(n))}</i>`; const d = n.b - k; $('#xin').textContent = d > 0 ? `dans ${d} temps` : ''; }
     else { $('#xname').textContent = '—'; $('#xin').textContent = 'fin du chant'; }
-    markGridBar(false); showLyricNow(k);
+    markGridBar(false); markStruct(k, force); showLyricNow(k);
   }
 }
 
@@ -820,7 +821,11 @@ function draw() {
     }
   } else { g.fillStyle = TH.mute; g.font = '500 13px ' + F; g.fillText("Préparation de la forme d'onde…", 12, ROW.wy + ROW.wh / 2); }
   // sections et modulations
-  for (const s of (W.sections || [])) { const sx = X(bt(s.b)); if (sx > -120 && sx < Wd) tag(Math.max(0, sx) + 22, 3, s.name, TH.ink, TH.bg); }
+  if (W.sections && W.sections.length) for (const s of secRanges()) {
+    const xa = X(bt(s.a)), xb = X(bt(s.z)); if (xb < 0 || xa > Wd) continue;
+    g.fillStyle = TH[s.col]; g.fillRect(xa, 0, xb - xa - 1, 4);
+    g.font = '600 12px ' + F; const tw = g.measureText(s.disp).width + 14; tag(Math.max(Math.min(Math.max(0, X(0)) + 22, xb - tw - 4), xa + 22), 6, s.disp, TH[s.col], TH.bg);
+  }
   for (let i = 1; i < W.keys.length; i++) { const kx = X(bt(W.keys[i].b)); if (kx > -60 && kx < Wd) tag(kx + 3, ROW.wy + 3, '→ ' + keyShort(W.keys[i]), TH.accbg, TH.acc); }
   // accords
   const ch = W.chords, y = ROW.cy, h = ROW.ch;
@@ -959,8 +964,8 @@ function loopHere() {
   if (!W) return;
   const t = cur(), k = bIdx(t);
   if (LOOP.b > LOOP.a && t >= LOOP.a - 0.1 && t < LOOP.b) { LOOP.on = true; LOOP.in = false; loopChanged(); toast(`Boucle sur les ${loopName()}`.replace('les mesure ', 'la mesure '), 2200); return; }
-  const s = W.sections && W.sections.length > 1 ? secRanges().find(x => k >= x.a && k < x.z) : null;
-  if (s) { setLoop(bt(s.a), bt(s.z)); toast(`Boucle sur « ${s.name} ». Déplace ses poignées pour l'ajuster.`, 3500); }
+  const s = secAt(k);
+  if (s) { setLoop(bt(s.a), bt(s.z)); toast(`Boucle sur « ${s.disp} ». Déplace ses poignées pour l'ajuster.`, 3500); }
   else { setLoop(bt(barStart(k)), bt(Math.min(W.beats.length - 1, barNext(k)))); toast("Boucle sur cette mesure. Déplace ses poignées, ou appuie longtemps sur une mesure de la grille.", 4500); }
 }
 $('#bloop').addEventListener('click', () => { if (!W) return; if (LOOP.on) { loopOff(); toast('Boucle arrêtée', 1400); } else loopHere(); });
@@ -1163,13 +1168,14 @@ function drawMini() {
     mg.fillStyle = TH.acc; mg.globalAlpha = 0.18; mg.fillRect(a, 0, b - a, h); mg.globalAlpha = 1;
     mg.fillRect(a - 1, 0, 2, h); mg.fillRect(b - 1, 0, 2, h); mg.fillRect(a - 7, h / 2 - 8, 7, 16); mg.fillRect(b, h / 2 - 8, 7, 16);
   }
+  if (W.sections && W.sections.length) secRanges().forEach(s => { mg.fillStyle = TH[s.col]; const a = miX(bt(s.a)); mg.fillRect(a, h - 4, Math.max(1, miX(bt(s.z)) - a - 1), 4); });
   mg.fillStyle = TH.ink; mg.fillRect(clamp(x - 1.25, 0, w - 2.5), 0, 2.5, h);
 }
 let MD = null;
 function miniBubble(show) {
   const b = $('#mbub'); b.hidden = !show; if (!show) return;
-  const k = bIdx(cur()), s = W.sections && W.sections.length > 1 ? secRanges().find(x => k >= x.a && k < x.z) : null;
-  const txt = MD && MD.mode === 'handle' ? `Boucle : ${loopName()}` : fmt(cur()) + (s ? ' · ' + s.name : '') + ' · mesure ' + (barOf(k) || 1);
+  const k = bIdx(cur()), s = secAt(k);
+  const txt = MD && MD.mode === 'handle' ? `Boucle : ${loopName()}` : fmt(cur()) + (s ? ' · ' + s.disp : '') + ' · mesure ' + (barOf(k) || 1);
   if (b.textContent !== txt) b.textContent = txt;
   const x = MD && MD.mode === 'handle' ? miX(LOOP[MD.h]) : miX(cur()), w = b.offsetWidth; b.style.transform = `translateX(${clamp(x - w / 2, 0, Math.max(0, MINI.w - w)).toFixed(1)}px)`;
 }
@@ -1265,6 +1271,7 @@ $('#ed').addEventListener('change', e => {
 function selectChord(i) {
   const c = W.chords[i]; if (!c) return;
   if (PEND && i !== TL.sel) return pendBlock();
+  if (SECM) { if (secDirty()) return secBlock(); secClose(); }
   if (i !== TL.sel) { ED.all = null; ED.t = performance.now(); }
   TL.sel = i; renderEditor(); seek(bt(c.b)); if (audio.paused) hearChord(c); TL.need = true;
 }
@@ -1444,6 +1451,7 @@ $('#lyread').addEventListener('click', e => { if (!W) return; if (e.target.close
 function setTab(t) {
   if (t === 'inst' && !isPhone()) t = 'grid';
   $('#sbody').dataset.tab = t; $$('#stabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === t)));
+  if (t !== 'grid' && SECM) secClose(true);
   if (t !== 'grid' && TL.sel >= 0) { pendDrop(true); TL.sel = -1; renderEditor(); TL.need = true; }
   commitLine(); commitText(); LY.tap = false; $('#lyr').hidden = t !== 'lyr'; if (t === 'lyr' && W) renderLyrPanel();
   $('#panes').scrollTop = 0;
@@ -1681,10 +1689,18 @@ $('#lycopy').addEventListener('click', () => {
 });
 
 /* ---------- sections et vue grille ---------- */
+const SECT = [['intro', 'Intro', 's0', /^intro/i], ['couplet', 'Couplet', 's1', /^(couplet|verse|strophe)/i], ['pre', 'Pré-refrain', 's2', /^pr[ée][- ]/i], ['refrain', 'Refrain', 's3', /^(refrain|chorus)/i], ['pont', 'Pont', 's4', /^(pont|bridge)/i], ['instru', 'Instrumental', 's5', /^(instru|solo|inter)/i], ['fin', 'Fin', 's6', /^(fin|outro|coda)/i], ['autre', 'Autre', 's7', /^$/]];
+const secType = s => s.t || (SECT.find(x => x[3].test(s.name)) || SECT[7])[0];
+const secCol = t => (SECT.find(x => x[0] === t) || SECT[7])[2];
 function secRanges() {
-  const end = W.beats.length - 1, ss = (W.sections && W.sections.length) ? W.sections : [{ b: 0, name: 'Chant' }];
-  return ss.map((s, i) => ({ i, name: s.name, a: s.b, z: i + 1 < ss.length ? ss[i + 1].b : end }));
+  const end = W.beats.length - 1, ss = (W.sections && W.sections.length) ? W.sections : [{ b: 0, name: 'Chant' }], tot = {}, seen = {};
+  ss.forEach(s => { tot[s.name] = (tot[s.name] || 0) + 1; });
+  return ss.map((s, i) => {
+    seen[s.name] = (seen[s.name] || 0) + 1; const t = secType(s), num = t === 'couplet' && tot[s.name] > 1 ? ' ' + seen[s.name] : '';
+    return { i, name: s.name, t, col: secCol(t), x: s.x || 1, disp: s.name + num + (s.x > 1 ? ' ×' + s.x : ''), full: s.name + (tot[s.name] > 1 ? ' ' + seen[s.name] : ''), a: s.b, z: i + 1 < ss.length ? ss[i + 1].b : end };
+  });
 }
+const secAt = k => W.sections && W.sections.length > 1 ? secRanges().find(x => k >= x.a && k < x.z) : null;
 function barsIn(a, z) {
   const out = []; let k = a;
   if (k < W.down) { out.push({ no: 0, a: 0, z: Math.min(W.down, z) }); k = W.down; }
@@ -1693,13 +1709,14 @@ function barsIn(a, z) {
 }
 const GRID = { cells: {} };
 function renderGrid() {
+  renderStruct(); MINI.need = true;
   const box = $('#gridv'); if (!W || PF.view !== 'grid') { box.hidden = true; return; }
   box.hidden = false; GRID.cells = {};
-  const rs0 = secRanges(), tot = {}, seen = {}; rs0.forEach(s => { tot[s.name] = (tot[s.name] || 0) + 1; });
+  const rs0 = secRanges();
   // deux mesures par ligne sur téléphone quand les accords changent souvent, quatre sinon
   const cols = isPhone() && W.chords.length / Math.max(1, (W.beats.length - 1) / W.bpb) > 1.35 ? 2 : W.bpb > 4 && isPhone() ? 2 : 4;
   box.innerHTML = rs0.map(s => {
-    seen[s.name] = (seen[s.name] || 0) + 1; const disp = s.name + (s.name === 'Couplet' && tot[s.name] > 1 ? ' ' + seen[s.name] : '');
+    const disp = s.disp;
     const bars = barsIn(s.a, s.z);
     const cells = bars.map(bar => {
       const parts = [];
@@ -1709,7 +1726,7 @@ function renderGrid() {
       return `<div class="gbar" data-bar="${bar.no}" data-k="${bar.a}"><span class="gn">${bar.no || 'Intro'}</span><div class="gch">${parts.map(([c, o, ci]) => { const p = cparts(c), len = p.join('').length; return `<button type="button" data-ci="${ci}" data-k="${Math.max(c.b, bar.a)}" class="${PF.dcol ? 'dc ' : ''}${c.q === 'N' ? 'nc' : ''}${isDoubt(c) ? ' db' : ''}${len > (parts.length > 1 ? 2 : 6) ? ' many' : ''}" style="--w:${o};--k:${ccol(c)}" aria-label="Mesure ${bar.no || 'intro'}, ${c.q === 'N' ? "pas d'accord" : esc(clab(c))}${isDoubt(c) ? ', à vérifier' : ''}">${c.q === 'N' ? '–' : `<span>${esc(p[0])}${p[1] ? `<small>${esc(p[1])}</small>` : ''}</span><i class="dg">${esc(dsub(c))}</i>`}</button>`; }).join('')}</div>${mod ? `<em>→ ${esc(keyShort(mod))}</em>` : ''}${lys.length ? `<span class="gly">${esc(lys.join(' / '))}</span>` : ''}</div>`;
     }).join('');
     const nA = bars.length ? (bars[0].no || 1) : 1, nZ = bars.length ? bars[bars.length - 1].no : 1;
-    return `<section class="gsec"><div class="gsh"><button type="button" class="gname" data-sec="${s.i}" title="Renommer la section">${esc(disp)}</button><span class="mute sm sp">${nA}–${nZ}</span><button type="button" class="ic ghost" data-gplay="${s.i}" aria-label="Jouer ${esc(disp)}"><svg class="i" viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></svg></button><button type="button" class="ic ghost" data-gloop="${s.i}" aria-label="Boucler ${esc(disp)}"><svg class="i" viewBox="0 0 24 24"><path d="M4 12V9a3 3 0 0 1 3-3h12l-3-3M20 12v3a3 3 0 0 1-3 3H5l3 3"/></svg></button></div><div class="gbars" style="--cols:${cols}">${cells}</div></section>`;
+    return `<section class="gsec" style="--k:var(--${s.col})"><div class="gsh"><button type="button" class="gname" data-sec="${s.i}" title="Modifier cette section">${esc(disp)}</button><span class="mute sm sp">${nA}–${nZ}</span><button type="button" class="ic ghost" data-gplay="${s.i}" aria-label="Jouer ${esc(disp)}"><svg class="i" viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></svg></button><button type="button" class="ic ghost" data-gloop="${s.i}" aria-label="Boucler ${esc(disp)}"><svg class="i" viewBox="0 0 24 24"><path d="M4 12V9a3 3 0 0 1 3-3h12l-3-3M20 12v3a3 3 0 0 1-3 3H5l3 3"/></svg></button></div><div class="gbars" style="--cols:${cols}">${cells}</div></section>`;
   }).join('');
   $$('#gridv .gbar').forEach(el => { GRID.cells[el.dataset.bar] = el; });
   markGridBar(true); markNowChord(); markLoopBars(); markSel.last = -1; markSel();
@@ -1767,24 +1784,186 @@ $('#gridv').addEventListener('click', e => {
   const t = e.target.closest('button'); if (!t) return;
   const rs = secRanges();
   if (t.dataset.gplay != null) { const s = rs[+t.dataset.gplay]; seek(bt(s.a)); if (audio.paused) togglePlay(); return; }
-  if (t.dataset.gloop != null) { const s = rs[+t.dataset.gloop]; loopBeats(s.a, s.z); toast(`Boucle sur « ${s.name} »`, 1800); return; }
+  if (t.dataset.gloop != null) { const s = rs[+t.dataset.gloop]; loopBeats(s.a, s.z); toast(`Boucle sur « ${s.disp} »`, 1800); return; }
   if (t.dataset.sec != null) {
-    const i = +t.dataset.sec, sel = document.createElement('select');
-    sel.setAttribute('aria-label', 'Nom de la section');
-    sel.innerHTML = SECNAMES.map(n => `<option${n === rs[i].name ? ' selected' : ''}>${n}</option>`).join('') + (W.sections.length && i > 0 ? '<option value="__del">Supprimer cette section</option>' : '');
-    t.replaceWith(sel); sel.focus();
-    sel.addEventListener('change', async () => {
-      const v = sel.value; if (v === '__del' && !(await askConfirm(`Supprimer la section « ${rs[i].name} » ?`, 'Supprimer'))) { renderGrid(); return; }
-      pushUndo();
-      if (!W.sections.length) W.sections = [{ b: 0, name: v }];
-      else if (v === '__del') W.sections.splice(i, 1);
-      else W.sections[i].name = v;
-      markDirty(); renderGrid(); TL.need = true;
-    });
-    sel.addEventListener('blur', () => setTimeout(() => { if (sel.isConnected) renderGrid(); }, 150));
-    return;
+    secOpen(+t.dataset.sec); return;
   }
   if (t.dataset.ci != null) { if (editing()) selectChord(+t.dataset.ci); else seek(bt(+t.dataset.k)); }
+});
+/* ---------- structure : la ligne de blocs ----------
+   Toucher un bloc = y aller ; appui long = le boucler. Rien ne se modifie sans « Modifier », puis « Appliquer ». */
+let SECM = null; // modification en préparation : { base, sel }
+const secDirty = () => !!SECM && JSON.stringify(W.sections) !== SECM.base;
+function secBlock() { toast("La structure n'est pas encore gardée : touche « Appliquer » ou « Ne pas garder ».", 3500); const b = $('#stpan .ed-pend'); if (b) { b.classList.remove('flash'); void b.offsetWidth; b.classList.add('flash'); b.scrollIntoView({ block: 'nearest' }); } }
+function secOpen(i) {
+  if (!W) return; if (PEND) return pendBlock();
+  if (!SECM) {
+    if (!canWrite()) toast(K.on ? "Ce chant a été ajouté par quelqu'un d'autre : tes changements ne seront pas enregistrés." : needAccount(), 5000);
+    if (TL.sel >= 0) { TL.sel = -1; renderEditor(); }
+    SECM = { base: JSON.stringify(W.sections), sel: 0 };
+    if (!W.sections.length) W.sections = [{ b: 0, name: 'Chant', t: 'autre' }], SECM.base = JSON.stringify(W.sections), SECM.was0 = true;
+  }
+  SECM.sel = clamp(i == null ? secRanges().findIndex(x => bIdx(cur()) < x.z) : i, 0, W.sections.length - 1);
+  renderGrid(); TL.need = true;
+  const st = $('#struct'); if (st.getBoundingClientRect().top < $('#panes').getBoundingClientRect().top) st.scrollIntoView({ block: 'start' });
+}
+function secClose(say) {
+  if (!SECM) return; const d = secDirty(), was0 = SECM.was0, base = SECM.base; SECM = null;
+  W.sections = was0 ? [] : JSON.parse(base);
+  renderGrid(); TL.need = true; if (d && say) toast('Changements de structure non gardés.', 2600);
+}
+function secApply() {
+  if (!SECM) return; if (!secDirty()) return secClose();
+  const now = W.sections; W.sections = SECM.was0 ? [] : JSON.parse(SECM.base); SECM = null;
+  pushUndo(); W.sections = now; markDirty(); renderGrid(); TL.need = true; toast('Structure appliquée', 1600);
+}
+const bars = n => plur(n, 'mesure', 'mesures');
+const nBars = s => Math.max(1, Math.round((s.z - Math.max(s.a, Math.min(W.down, s.z - 1))) / W.bpb));
+function renderStruct() {
+  const box = $('#struct'); if (!W) { box.hidden = true; return; }
+  const rs = secRanges(), end = W.beats.length - 1, tot = barOf(end - 1) || 1; box.hidden = false; box.classList.toggle('edit', !!SECM);
+  $('#stedit').hidden = !!SECM; $('#sbody').dataset.sec = SECM ? '1' : '0';
+  const L = $('#stl'), keep = L.scrollLeft;
+  L.innerHTML = `<div class="stin" style="${SECM ? `width:max(100%,${tot * 16}px)` : ''}">` + rs.map(s => {
+    const pos = SECM ? `left:${s.a / end * 100}%;width:${(s.z - s.a) / end * 100}%` : `flex-grow:${s.z - s.a}`;
+    return `<button type="button" class="stb${SECM && SECM.sel === s.i ? ' sel' : ''}" data-st="${s.i}" style="--k:var(--${s.col});${pos}" aria-label="${esc(s.disp)}, ${bars(nBars(s))}" title="${SECM ? 'Choisir cette section' : 'Aller à cette section (appui long : boucle)'}"><b>${esc(s.disp)}</b><small>${nBars(s)} mes.</small><i></i></button>`;
+  }).join('') + (SECM ? rs.slice(1).map(s => `<span class="sth" data-h="${s.i}" style="left:${s.a / end * 100}%" aria-hidden="true"></span>`).join('') : '') + '</div>';
+  L.scrollLeft = keep;
+  renderSecPanel(); STN.i = -1; if (NOW.bi >= 0) markStruct(NOW.bi, true);
+  if (SECM) { const el = L.querySelector('.stb.sel'); if (el && !STD) showIn(L, el); }
+}
+function layStruct() { // pendant le glisser : on déplace les blocs sans les recréer
+  const end = W.beats.length - 1, pc = x => x / end * 100 + '%';
+  secRanges().forEach(s => {
+    const b = $(`#stl .stb[data-st="${s.i}"]`), h = $(`#stl .sth[data-h="${s.i}"]`); if (!b) return;
+    b.style.left = pc(s.a); b.style.width = pc(s.z - s.a); b.querySelector('small').textContent = nBars(s) + ' mes.'; if (h) h.style.left = pc(s.a);
+  });
+}
+function showIn(L, el) { const a = el.offsetLeft, z = a + el.offsetWidth; if (a < L.scrollLeft + 10 || z > L.scrollLeft + L.clientWidth - 10) L.scrollTo({ left: Math.max(0, a - 24), behavior: RM ? 'auto' : 'smooth' }); }
+const STN = { i: -1, el: null };
+function markStruct(k, force) {
+  const rs = secRanges(), s = rs.find(x => k >= x.a && k < x.z); if (!s) return;
+  if (s.i !== STN.i || force) {
+    $$('#stl .stb').forEach(b => b.classList.toggle('on', +b.dataset.st === s.i)); STN.i = s.i; STN.el = $(`#stl .stb[data-st="${s.i}"]`);
+    if (STN.el && !SECM && STN.el.offsetParent) showIn($('#stl'), STN.el);
+  }
+  if (SECM) { const sp = $('#stpan [data-so=split]'); if (sp) sp.textContent = `Couper à la mesure ${barOf(k) || 1}`; }
+  if (STN.el) STN.el.style.setProperty('--p', ((k - s.a) / Math.max(1, s.z - s.a) * 100).toFixed(1) + '%');
+}
+function renderSecPanel() {
+  const p = $('#stpan'); p.hidden = !SECM; if (!SECM) { p.innerHTML = ''; return; }
+  const rs = secRanges(), s = rs[SECM.sel], i = s.i, first = i === 0, lastS = i === rs.length - 1, step = (w, a, dis, lab) => `<button type="button" class="ic sm" data-so="${w}${a}" ${dis ? 'disabled' : ''} aria-label="${lab}">${a === '-' ? '−' : '+'}</button>`;
+  const same = rs.filter(x => x.i !== i && x.name === s.name && x.t === s.t);
+  p.innerHTML = `<div class="chips stch" role="group" aria-label="Type de section">${SECT.map(x => `<button type="button" class="chip${x[0] === s.t ? ' on' : ''}" data-sty="${x[0]}" style="--k:var(--${x[2]})">${x[1]}</button>`).join('')}</div>
+  <div class="strows"><label class="row"><span>Nom</span><input type="text" id="stname" maxlength="24" value="${esc(s.name)}" autocomplete="off"></label>
+  <div class="row"><span>Début : mesure ${barOf(s.a) || 1}</span><span class="tg">${step('a', '-', first, 'Commencer une mesure plus tôt')}${step('a', '+', first, 'Commencer une mesure plus tard')}</span></div>
+  <div class="row"><span>Fin : mesure ${Math.max(1, barOf(s.z - 1))}</span><span class="tg">${step('z', '-', lastS, 'Finir une mesure plus tôt')}${step('z', '+', lastS, 'Finir une mesure plus tard')}</span></div>
+  <div class="row"><span>Répétée</span><span class="tg">${step('x', '-', s.x < 2, 'Une répétition de moins')}<b>×${s.x}</b>${step('x', '+', s.x >= 8, 'Une répétition de plus')}</span></div></div>
+  <div class="acts stacts"><button type="button" class="btn sm" data-so="split">Couper à la mesure ${barOf(bIdx(cur())) || 1}</button><button type="button" class="btn sm" data-so="dup" ${lastS ? 'disabled' : ''}>Dupliquer à la suite</button>${same.length ? `<button type="button" class="btn sm" data-so="copy">Recopier ses accords…</button>` : ''}<button type="button" class="btn sm" data-so="loop">Boucler</button><button type="button" class="btn sm red" data-so="del" ${rs.length < 2 ? 'disabled' : ''}>Supprimer</button></div>
+  <div class="ed-pend"><span>${secDirty() ? 'Pas encore gardé' : 'Glisse les limites, ou choisis un bloc'}</span>${secDirty() ? '<button type="button" class="btn sm" data-so="cancel">Ne pas garder</button><button type="button" class="btn sm pri" data-so="apply">Appliquer</button>' : '<button type="button" class="btn sm" data-so="cancel">Fermer</button>'}</div>`;
+  chipIn();
+}
+function chipIn() { const c = $('#stpan .stch'), o = c && c.querySelector('.on'); if (o) c.scrollLeft = Math.max(0, o.offsetLeft - c.offsetLeft - 40); }
+const barShift = (k, d) => { const n = barOf(k) + d; return n < 1 ? (k > W.down && n === 0 ? W.down : 0) : W.down + (n - 1) * W.bpb; };
+function secMove(i, k) { // la limite entre i-1 et i ; chaque section garde au moins une mesure
+  const ss = W.sections, end = W.beats.length - 1; if (i < 1 || i >= ss.length) return false;
+  const lo = ss[i - 1].b < W.down ? Math.max(W.down, ss[i - 1].b + 1) : ss[i - 1].b + W.bpb, hi = (i + 1 < ss.length ? ss[i + 1].b : end) - (i + 1 < ss.length ? W.bpb : 1);
+  if (hi < lo || k < lo || k > hi || k === ss[i].b) return false;
+  ss[i].b = k; return true;
+}
+function secDo(fn) { fn(); renderGrid(); TL.need = true; }
+$('#stedit').addEventListener('click', () => secOpen(null));
+$('#stpan').addEventListener('click', async e => {
+  const t = e.target.closest('button'); if (!t || !SECM || !W) return;
+  const i = SECM.sel, ss = W.sections, S = ss[i], rs = secRanges(), R = rs[i];
+  if (t.dataset.sty) return secDo(() => { S.name = SECT.find(x => x[0] === t.dataset.sty)[1]; delete S.t; if (t.dataset.sty === 'autre') S.t = 'autre'; });
+  const op = t.dataset.so; if (!op) return;
+  if (op === 'apply') return secApply();
+  if (op === 'cancel') return secClose(true);
+  if (op === 'loop') { loopBeats(R.a, R.z); toast(`Boucle sur « ${R.disp} »`, 1800); return; }
+  if (op === 'x-' || op === 'x+') return secDo(() => { const n = clamp((S.x || 1) + (op === 'x+' ? 1 : -1), 1, 8); if (n > 1) S.x = n; else delete S.x; });
+  if (/^[az][-+]$/.test(op)) {
+    const j = op[0] === 'a' ? i : i + 1; if (!ss[j]) return;
+    if (!secMove(j, barShift(ss[j].b, op[1] === '+' ? 1 : -1))) { toast('Il faut au moins une mesure de chaque côté.', 2200); return; }
+    return secDo(() => {});
+  }
+  if (op === 'split') {
+    const k = barStart(bIdx(cur())), q = rs.find(x => k > x.a && k < x.z);
+    if (!q) { toast("Place d'abord la lecture à l'intérieur d'une section, sur la mesure où la nouvelle commence.", 4000); return; }
+    return secDo(() => { const o = Object.assign({}, ss[q.i], { b: k }); delete o.x; ss.splice(q.i + 1, 0, o); SECM.sel = q.i + 1; });
+  }
+  if (op === 'dup') {
+    const len = R.z - R.a, z2 = Math.min(W.beats.length - 1, R.z + len);
+    return secDo(() => {
+      const out = []; ss.forEach((x, j) => { if (j <= i || x.b >= z2) out.push(x); });
+      out.push(Object.assign({}, S, { b: R.z }));
+      const cutS = rs.filter(x => x.i > i && x.a < z2 && x.z > z2).pop(); if (cutS && z2 < W.beats.length - 1) out.push(Object.assign({}, ss[cutS.i], { b: z2 }));
+      out.sort((p, q) => p.b - q.b); W.sections = out; SECM.sel = out.findIndex(x => x.b === R.z);
+    });
+  }
+  if (op === 'copy') {
+    if (secDirty()) { toast("Applique d'abord les changements de structure.", 2800); return; }
+    const to = rs.filter(x => x.i !== i && x.name === R.name && x.t === R.t);
+    if (!(await askConfirm(`Remplacer les accords de ces sections par ceux de « ${R.full} » ?`, 'Recopier', to.map(x => `${x.full} : mesures ${barOf(x.a) || 1} à ${barOf(x.z - 1) || 1}`), true))) return;
+    secClose(); pushUndo(); to.forEach(x => copyChords(R, x)); markDirty(); refreshAll(); toast(`Accords de « ${R.full} » recopiés. « Annuler » les remet.`, 3000);
+    return;
+  }
+  if (op === 'del') return secDo(() => { ss.splice(i, 1); if (ss.length) ss[0].b = 0; SECM.sel = Math.max(0, i - 1); });
+});
+$('#stpan').addEventListener('input', e => {
+  if (e.target.id !== 'stname' || !SECM) return;
+  const S = W.sections[SECM.sel], t = secType(S), v = e.target.value.slice(0, 24); S.name = v.trim() || SECT.find(x => x[0] === t)[1]; S.t = t;
+  const b = $(`#stl .stb[data-st="${SECM.sel}"] b`); if (b) b.textContent = secRanges()[SECM.sel].disp; TL.need = MINI.need = true;
+  if (secDirty() && !$('#stpan [data-so=apply]')) { const pos = e.target.selectionStart; renderSecPanel(); const n = $('#stname'); n.value = v; n.focus(); n.setSelectionRange(pos, pos); }
+});
+$('#stpan').addEventListener('change', e => { if (e.target.id === 'stname' && SECM) setTimeout(() => { if (SECM) renderGrid(); }, 120); });
+$('#stpan').addEventListener('keydown', e => { if (e.target.id === 'stname' && e.key === 'Enter') { e.preventDefault(); e.target.blur(); } });
+// recopie les accords d'une section sur une autre, dans la tonalité de celle-ci
+function copyChords(A, B) {
+  const d = B.a - A.a, z = Math.min(B.z, A.z + d), tr = (keyAt(B.a).pc - keyAt(A.a).pc + 12) % 12, out = [];
+  W.chords.forEach(c => {
+    if (c.e <= B.a || c.b >= z) { out.push(c); return; }
+    if (c.b < B.a) out.push(Object.assign({}, c, { e: B.a }));
+    if (c.e > z) out.push(Object.assign({}, c, { b: z }));
+  });
+  W.chords.forEach(c => {
+    const b = Math.max(c.b, A.a) + d, e = Math.min(c.e, A.z) + d; if (b >= Math.min(e, z)) return;
+    const n = Object.assign({}, c, { b, e: Math.min(e, z) }); delete n.alt; if (n.q !== 'N') { n.r = (n.r + tr) % 12; if (n.bs != null) n.bs = (n.bs + tr) % 12; } out.push(n);
+  });
+  W.chords = out.sort((p, q) => p.b - q.b);
+}
+/* blocs : toucher, appui long ; limites : glisser */
+let STD = null, STL = null;
+$('#stl').addEventListener('pointerdown', e => {
+  if (!W || e.button > 0) return;
+  const h = e.target.closest('.sth');
+  if (h && SECM) { e.preventDefault(); STD = { id: e.pointerId, i: +h.dataset.h, x: e.clientX, moved: false }; SECM.sel = STD.i; try { $('#stl').setPointerCapture(e.pointerId); } catch (er) {} return; }
+  const b = e.target.closest('.stb'); if (!b || SECM) return;
+  clearTimeout(STL && STL.tm); STL = { x: e.clientX, y: e.clientY, at: 0, tm: setTimeout(() => {
+    STL.at = performance.now(); const r = secRanges()[+b.dataset.st]; if (!r) return;
+    if (navigator.vibrate && MQ_TOUCH.matches) try { navigator.vibrate(18); } catch (er) {}
+    loopBeats(r.a, r.z); toast(`Boucle sur « ${r.disp} »`, 1800);
+  }, 460) };
+});
+$('#stl').addEventListener('pointermove', e => {
+  if (STL && !STL.at && Math.hypot(e.clientX - STL.x, e.clientY - STL.y) > 8) clearTimeout(STL.tm);
+  if (!STD || e.pointerId !== STD.id || !SECM) return;
+  STD.cx = e.clientX; if (Math.abs(e.clientX - STD.x) > 3) STD.moved = true; if (STD.moved) stdMove();
+});
+function stdMove() {
+  const L = $('#stl'), r = L.getBoundingClientRect(), inn = L.firstElementChild, end = W.beats.length - 1;
+  const kf = clamp((STD.cx - r.left + L.scrollLeft) / inn.offsetWidth, 0, 1) * end, n = Math.round((kf - W.down) / W.bpb), k = n <= 0 ? W.down || W.bpb : W.down + n * W.bpb;
+  if (STD.cx > r.right - 24) L.scrollLeft += 8; else if (STD.cx < r.left + 24) L.scrollLeft -= 8;
+  if (secMove(STD.i, k)) { layStruct(); TL.need = MINI.need = true; toast(`« ${secRanges()[STD.i].disp} » commence à la mesure ${barOf(W.sections[STD.i].b)}`, 1200); }
+}
+const stUp = e => { clearTimeout(STL && STL.tm); if (STD && e.pointerId === STD.id) { STD = null; renderGrid(); } };
+$('#stl').addEventListener('pointerup', stUp); $('#stl').addEventListener('pointercancel', stUp);
+$('#stl').addEventListener('contextmenu', e => { if (e.pointerType !== 'mouse') e.preventDefault(); });
+$('#stl').addEventListener('click', e => {
+  const b = e.target.closest('.stb'); if (!b || !W) return;
+  if (STL && STL.at && performance.now() - STL.at < 1500) { STL = null; return; }
+  const r = secRanges()[+b.dataset.st]; if (!r) return;
+  if (SECM) { SECM.sel = r.i; renderStruct(); } else seek(Math.max(0, bt(r.a)));
 });
 function addSection(b0, name) {
   pushUndo();
@@ -1908,6 +2087,7 @@ $('#bsave').addEventListener('click', () => doSave());
 $('#bverif').addEventListener('click', async () => {
   if (!W || !canWrite()) return;
   if (PEND) return pendBlock();
+  if (secDirty()) return secBlock();
   if (!(await askConfirm(W.ok ? 'Retirer la marque « vérifiée » et enregistrer ?' : 'Tu confirmes que toute la grille est juste (accords, mesures, tonalité) ? Le chant sera enregistré pour tous les membres ; les chants vérifiés servent à améliorer la détection.', W.ok ? 'Retirer' : 'Oui, elle est juste', changesOf(), true))) return;
   W.ok = !W.ok; if (W.ok) W.chords.forEach(c => { c.cf = 1; }); W.okBy = W.ok ? K.uid : null; W.okAt = W.ok ? Date.now() : 0; markDirty();
   if (W.id || W.named) doSave(true); else toast('Grille marquée vérifiée : enregistre le chant pour la partager.');
@@ -1926,7 +2106,7 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'ArrowLeft') { e.preventDefault(); gotoBar(-1); }
   else if (e.key === 'ArrowRight') { e.preventDefault(); gotoBar(1); }
   else if (e.key.toLowerCase() === 'l') { $('#bloop').click(); }
-  else if (e.key === 'Escape') { if (PEND) pendDrop(true); else { TL.sel = -1; renderEditor(); TL.need = true; } }
+  else if (e.key === 'Escape') { if (PEND || SECM) pendDrop(true); else { TL.sel = -1; renderEditor(); TL.need = true; } }
 });
 
 /* ---------- infos, enregistrement, suppression ---------- */
@@ -1967,6 +2147,8 @@ async function doSave(sure) {
   if (!W || SAVING) return;
   if (!canWrite()) { toast(K.on ? "Ce chant a été ajouté par quelqu'un d'autre : tu peux le travailler, pas l'enregistrer." : needAccount(), 5000); return; }
   const na = needAccount(); if (na) { toast(na, 5000); return; }
+  if (secDirty()) return secBlock();
+  if (SECM) secClose();
   if (PEND) { if (TL.sel >= 0) pendBlock(); else pendDrop(true); return; }
   if (!W.id && !W.named) { openInfos(true); return; }
   if (W.id && sure !== true) { const ch = changesOf(), X = W; if (!(await askConfirm('Enregistrer pour tous les membres ?', 'Enregistrer', ch.length ? ch : ['Aucun changement depuis le dernier enregistrement'], true)) || W !== X || SAVING) return; }
@@ -2013,7 +2195,7 @@ async function persistSong(S, say, force) {
     key: { pc: S.keys[0].pc, mode: S.keys[0].mode }, keys: S.keys.map(k => ({ b: k.b, pc: k.pc, mode: k.mode })), bpm: Math.round(S.bpm * 10) / 10, bpb: S.bpb, down: S.down,
     beats: S.beats.map(t => Math.round(t * 1000) / 1000),
     chords: S.chords.map(c => { const o = { b: c.b, e: c.e, r: c.r, q: c.q }; if (c.bs != null) o.s = c.bs; if (c.cf != null && c.cf < 1) o.c = c.cf; if (Array.isArray(c.alt) && c.cf != null && c.cf < 1) o.a = c.alt; return o; }),
-    sections: (S.sections || []).map(s => ({ b: s.b, name: s.name })),
+    sections: (S.sections || []).map(s => { const o = { b: s.b, name: s.name }; if (s.t) o.t = s.t; if (s.x > 1) o.x = s.x; return o; }),
     lyrics: S.lyrics && Array.isArray(S.lyrics.lines) ? { lines: S.lyrics.lines.map(l => { const o = { t: l.t, b: l.b == null ? null : l.b }; if (l.a && l.b != null) o.a = 1; return o; }) } : null,
     mime: S.mime || 'audio/mpeg', dur: Math.round((S.dur || 0) * 100) / 100, tuning: S.tuning || 0,
     created: S.created || now, updated: now, by: S.by || K.uid,
@@ -2075,7 +2257,7 @@ async function setWorking(song, blob) {
   W.shift = {}; W.stems = {}; W.stemBlob = {}; W.track = 'original';
   audio.src = W.url; audio.playbackRate = PF.speed; audio.volume = PF.vol;
   try { audio.preservesPitch = true; } catch (e) {}
-  UNDO = []; REDO = []; PEND = null; TL.sel = -1; TL.view = 0; TL.ez = null; TL.over = TL.ov = 0; TL.hold = false; SCR.on = false; SCR.mode = ''; PD = MD = null; TL.pps = (innerWidth < 640 && PF.zoom === 90) ? 55 : PF.zoom; LOOP.on = LOOP.in = false; LOOP.a = LOOP.b = 0; MINI.need = true; TR = 0;
+  UNDO = []; REDO = []; PEND = null; SECM = null; TL.sel = -1; TL.view = 0; TL.ez = null; TL.over = TL.ov = 0; TL.hold = false; SCR.on = false; SCR.mode = ''; PD = MD = null; TL.pps = (innerWidth < 640 && PF.zoom === 90) ? 55 : PF.zoom; LOOP.on = LOOP.in = false; LOOP.a = LOOP.b = 0; MINI.need = true; TR = 0;
   NOW.ci = -2; NOW.bi = -1; IV.prev = null; SCH.last = -1; SCH.pv = null;
   if (!W.peaks) { try { const ab = await blob.arrayBuffer(); const buf = await ac().decodeAudioData(ab); W.peaks = peaksOf(buf); if (!W.dur) W.dur = buf.duration; } catch (e) {} }
   W.iaSeen = iaState(W.ia); W.lyrSaved = W.id ? lyrSnap(W) : null;
@@ -2105,7 +2287,7 @@ function fromDetail(x, uid, id, audioPath, ia) {
     key: { pc: ((Math.round(num(x.key && x.key.pc, 0)) % 12) + 12) % 12, mode: x.key && x.key.mode === 'min' ? 'min' : 'maj' },
     keys: parseKeys(x, last),
     lyrics: x.lyrics && Array.isArray(x.lyrics.lines) ? { lines: x.lyrics.lines.slice(0, 400).filter(l => l && typeof l.t === 'string').map(l => { const o = { t: l.t.slice(0, 160), b: (l.b == null || !isFinite(+l.b)) ? null : clamp(Math.round(+l.b), 0, last) }; if (l.a && o.b != null) o.a = 1; return o; }) } : null,
-    sections: Array.isArray(x.sections) ? x.sections.slice(0, 60).filter(s => s && isFinite(+s.b) && typeof s.name === 'string').map(s => ({ b: clamp(Math.round(+s.b), 0, last), name: s.name.slice(0, 24) })).sort((a, b) => a.b - b.b) : [],
+    sections: Array.isArray(x.sections) ? x.sections.slice(0, 60).filter(s => s && isFinite(+s.b) && typeof s.name === 'string').map(s => { const o = { b: clamp(Math.round(+s.b), 0, last), name: s.name.slice(0, 24) }; if (SECT.some(y => y[0] === s.t)) o.t = s.t; if (s.x > 1 && s.x <= 8) o.x = Math.round(s.x); return o; }).sort((a, b) => a.b - b.b) : [],
     bpm: clamp(num(x.bpm, 100), 20, 400), bpb, down: clamp(Math.round(num(x.down, 0)), 0, bpb - 1),
     beats, chords: chords.filter(c => c.e > c.b), audioPath: typeof audioPath === 'string' && audioPath ? audioPath : null, ia: ia && typeof ia === 'object' ? ia : null, ok: x.ok === true, okBy: typeof x.okBy === 'string' ? x.okBy : null, okAt: num(x.okAt, 0),
     auto: x.auto && typeof x.auto === 'object' && Array.isArray(x.auto.chords) ? Object.assign({}, x.auto, { beats: Array.isArray(x.auto.beats) ? x.auto.beats : beats.slice() }) : null, mime: typeof x.mime === 'string' && /^audio\/[\w.+-]+$/.test(x.mime) ? x.mime : 'audio/mpeg',
@@ -2191,7 +2373,7 @@ function secsAt(secs, old, res) {
     if (s.b > 0 && bars.length) b = bars.reduce((p, i) => Math.abs(res.beats[i] - t) < Math.abs(res.beats[p] - t) ? i : p, bars[0]);
     if (!out.length) b = 0;
     if (out.length && out[out.length - 1].b >= b) return;
-    out.push({ b, name: s.name });
+    out.push(Object.assign({}, s, { b }));
   });
   return out;
 }
