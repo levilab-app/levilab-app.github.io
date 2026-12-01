@@ -1,6 +1,6 @@
 # LéviLab : service d'analyse IA sur Modal
 #
-#   Séparation des pistes (Demucs htdemucs) + paroles (Whisper turbo) sur carte graphique T4.
+#   Séparation des pistes (Demucs htdemucs) + temps (Beat This) + accords (lv-chordia) + paroles (Whisper turbo) sur carte graphique T4.
 #   Le site envoie seulement l'identifiant du chant ; ce service télécharge l'audio depuis Supabase,
 #   l'analyse, dépose les pistes « voix » et « musique » dans le stockage et écrit les paroles dans la base.
 #
@@ -20,7 +20,7 @@ import time
 
 import modal
 
-VERSION = "ia-1.3"
+VERSION = "ia-1.4"
 T4_PAR_SECONDE = 0.000164  # tarif Modal d'une T4, en dollars par seconde
 QUOTA_JOUR = int(os.environ.get("LEVILAB_QUOTA_JOUR", "30"))  # analyses par personne et par 24 h
 QUOTA_JOUR_ADMIN = 150
@@ -29,27 +29,47 @@ app = modal.App("levilab")
 secret = modal.Secret.from_name("levilab-supabase")
 
 
+# version figée, lue et vérifiée le 01/12/2026 (code et poids sous licence MIT, comme Beat This)
+LV_CHORDIA = "lv-chordia @ git+https://github.com/openmirlab/lv-chordia.git@d8ab9ac99bce081bb79065d717f96e2c3b2099c8"
+
+
 def _telecharger_modeles():
     # Exécuté une seule fois, à la construction de l'image : les modèles sont ensuite déjà sur place.
+    import librosa
+    import numpy as np
     import whisper
+    from beat_this.inference import load_model
     from demucs.pretrained import get_model
+    from lv_chordia.chord_recognition import load_ensemble
 
     get_model("htdemucs")
     whisper.load_model("turbo", device="cpu", download_root="/modeles/whisper")
+    load_model("final0", device="cpu")
+    load_ensemble(False)
+    # prépare le calcul des accords (sinon une vingtaine de secondes de plus au premier chant)
+    _cqt(librosa, np, np.sin(np.arange(22050 * 5) / 20).astype(np.float32))
+
+
+def _cqt(librosa, np, mono22):
+    return abs(librosa.hybrid_cqt(mono22, sr=22050, bins_per_octave=36, fmin=librosa.note_to_hz("F#0"), n_bins=288, tuning=None, hop_length=512).T).astype(np.float32)
 
 
 gpu_image = (
     modal.Image.debian_slim(python_version="3.11")
-    .apt_install("ffmpeg")
+    .apt_install("ffmpeg", "git")
     .pip_install(
-        "torch==2.4.1",
+        "torch==2.13.0",
+        "torchaudio",
         "demucs==4.1.0",
         "openai-whisper==20250625",
-        "numpy<2",
+        "beat-this==1.1.0",
+        "tqdm",
+        LV_CHORDIA,
         "httpx==0.27.2",
     )
-    .env({"TORCH_HOME": "/modeles/torch"})
+    .env({"TORCH_HOME": "/modeles/torch", "NUMBA_CACHE_DIR": "/modeles/numba", "NUMBA_CPU_NAME": "generic"})
     .run_function(_telecharger_modeles)
+    .add_local_python_source("grille")
 )
 
 web_image = modal.Image.debian_slim(python_version="3.11").pip_install("fastapi[standard]==0.115.6", "httpx==0.27.2")
@@ -258,7 +278,64 @@ class Analyseur:
         self.demucs = get_model("htdemucs").cuda().eval()
         self.whisper = whisper.load_model("turbo", device="cuda", download_root="/modeles/whisper")
         torch.backends.cudnn.benchmark = True
+        self.temps = None
+        try:  # temps et accords : si un modèle manque, le reste de l'analyse marche quand même
+            import tempfile
+
+            from beat_this.inference import Audio2Beats
+            from grille import LISTE
+            from lv_chordia.chord_recognition import load_ensemble
+            from lv_chordia.extractors.xhmm_ismir import XHMMDecoder
+
+            f = pathlib.Path(tempfile.mkdtemp()) / "accords.txt"
+            f.write_text("\n".join(LISTE))
+            self.hmm = XHMMDecoder(template_file=str(f))
+            self.accords = load_ensemble(True)
+            self.temps = Audio2Beats(checkpoint_path="final0", device="cuda", dbn=False)
+        except Exception as e:
+            print("ERREUR modèles d'accords", repr(e))
         self.chargement = time.time() - t0
+
+    def _grille(self, mono, pistes, duree):
+        """Temps (Beat This) puis accords (lv-chordia, moyenne du mélange, de la musique et de l'harmonie seule)."""
+        import librosa
+        import numpy as np
+        from grille import grille, mesures
+
+        temps, forts = self.temps(mono, 44100)
+        beats, bpb, down = mesures([float(x) for x in temps], [float(x) for x in forts], duree)
+        tous = []
+        for x in (mono, pistes["bass"] + pistes["other"] + pistes["drums"], pistes["bass"] + pistes["other"]):
+            cqt = _cqt(librosa, np, librosa.resample(x.astype(np.float32), orig_sr=44100, target_sr=22050))
+            tous += [net.inference(cqt) for net in self.accords]
+        pr = [np.mean([p[i] for p in tous], axis=0) for i in range(len(tous[0]))]
+
+        n, dt = pr[0].shape[0], 512 / 22050
+        bornes = [int(round(b / dt)) for b in beats]
+        arr = np.zeros(n, dtype=np.int8)  # un accord ne change que sur un temps, plus volontiers au début de la mesure
+        for k, i in enumerate(bornes):
+            if 0 <= i < n:
+                pos = (k - down) % bpb
+                arr[i] = 2 if pos == 0 else 3 if bpb in (4, 6) and pos == bpb // 2 else 4
+        with np.errstate(divide="ignore"):
+            tags = self.hmm.decode(pr, arr)
+        triade = {nom: a[0] for a, nom in self.hmm.known_chord_array}
+        par_temps = []
+        for a, b in zip(bornes, bornes[1:]):
+            a = min(max(0, a), n - 1)
+            z = max(a + 1, min(b, n))
+            tag = tags[min(n - 1, (a + z) // 2)]
+            m = pr[0][a:z].mean(axis=0)
+            # confiance : la fondamentale choisie contre la meilleure autre, et majeur contre mineur
+            q0, par_note = triade.get(tag, 0), [float(sum(m[1 + r + 12 * k] for k in range(6))) for r in range(12)]
+            cf = 1.0
+            if q0 > 0:
+                r0 = (q0 - 1) % 12
+                cf = par_note[r0] / (par_note[r0] + max(v for r, v in enumerate(par_note) if r != r0) + 1e-9)
+                if q0 <= 24:
+                    cf = min(cf, float(m[q0] / (m[q0] + m[q0 + 12 if q0 <= 12 else q0 - 12] + 1e-9)))
+            par_temps.append((tag, cf, {((q - 1) % 12, "m" if q > 12 else ""): float(m[q]) for q in range(1, 25)}))
+        return grille(beats, bpb, down, par_temps, duree)
 
     def _analyser(self, audio: bytes, langue=None, etape=lambda e: None, diag=None):
         import subprocess
@@ -295,6 +372,15 @@ class Analyseur:
         voix_st = out[noms.index("vocals")]
         musique = sum(out[i] for i, n in enumerate(noms) if n != "vocals")
         t["separation"] = time.time() - t1
+
+        etape("accords")
+        t1, g = time.time(), None
+        if self.temps is not None:
+            try:
+                g = self._grille(ref.numpy(), {n: out[i].mean(0).numpy() for i, n in enumerate(noms)}, duree)
+            except Exception as e:
+                print("ERREUR accords", repr(e))
+        t["accords"] = time.time() - t1
 
         # pistes compressées en AAC (.m4a), lisibles sur tous les navigateurs, iPhone compris
         t1 = time.time()
@@ -367,7 +453,7 @@ class Analyseur:
             diag.update(v16=v16, actif_moyen=round(float(actif.mean()), 3), zones=[[round(a, 1), round(b, 1)] for a, b in zones])
         t["paroles"] = time.time() - t1
         t["total"] = time.time() - t0
-        return {"duree": duree, "pistes": pistes, "lignes": lignes, "langue": langue_trouvee, "t": t}
+        return {"duree": duree, "grille": g, "pistes": pistes, "lignes": lignes, "langue": langue_trouvee, "t": t}
 
     @modal.method()
     def lancer(self, chant_id: str, owner: str, audio_path: str, analyse_id=None, langue=None):
@@ -408,6 +494,7 @@ class Analyseur:
                 "etat": "fini",
                 "version": VERSION,
                 "pistes": chemins,
+                "grille": res["grille"],
                 "paroles": res["lignes"],
                 "langue": res["langue"],
                 "duree": round(res["duree"], 2),

@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wdth,wght@75..100,400..700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=20261130c">
+<link rel="stylesheet" href="app.css?v=20261201a">
 </head>
 <body>
 <header class="top">
@@ -110,6 +110,7 @@
         <div class="info" id="sinfo"></div>
         <div class="vbar">
           <button type="button" class="btn sm" id="bedit" aria-pressed="false">Corriger</button>
+          <button type="button" class="btn sm" id="bdeg" aria-pressed="false">Degrés</button>
           <button type="button" class="btn sm doubtb" id="bdoubt" hidden>À vérifier</button>
           <span class="sp"></span>
           <div class="seg" id="tview" role="group" aria-label="Vue"><button type="button" data-v="grid">Mesures</button><button type="button" data-v="tl">Onde</button></div>
@@ -158,6 +159,7 @@
           <div class="row"><span>Notation</span><div class="seg" id="tnota" role="group" aria-label="Notation des accords"><button type="button" data-n="fr">Do Ré</button><button type="button" data-n="en">C D</button><button type="button" data-n="deg">Degrés</button></div></div>
           <div class="row"><span id="ttv">Transposition 0</span><span class="tg"><button type="button" class="ic" id="ttm" aria-label="Transposer d'un demi-ton plus bas">−</button><button type="button" class="ic" id="ttp" aria-label="Transposer d'un demi-ton plus haut">+</button></span></div>
           <label class="row sw"><span>Transposer aussi l'audio</span><input type="checkbox" id="taudio"></label>
+          <label class="row sw"><span>Une couleur par degré</span><input type="checkbox" id="tdcol"></label>
           <label class="row sw"><span>Simplifier les accords</span><input type="checkbox" id="tsimp"></label>
         </div>
       </div>
@@ -210,10 +212,10 @@
 <div class="loading" id="loading" hidden><div class="spin" aria-hidden="true"></div><span id="loadmsg">Chargement…</span></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script src="vendor/supabase.js"></script>
-<script src="config.js?v=20261130c"></script>
-<script src="cloud.js?v=20261130c"></script>
-<script src="worker.js?v=20261130c"></script>
-<script src="score.js?v=20261130c"></script>
-<script src="app.js?v=20261130c"></script>
+<script src="config.js?v=20261201a"></script>
+<script src="cloud.js?v=20261201a"></script>
+<script src="worker.js?v=20261201a"></script>
+<script src="score.js?v=20261201a"></script>
+<script src="app.js?v=20261201a"></script>
 </body>
 </html>

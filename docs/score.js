@@ -2,7 +2,7 @@
 // Une grille : { beats: [secondes], chords: [{b, e, r, q, bs}], bpb, down, key, keys: [{b, pc, mode}] }
 (function (root) {
   'use strict';
-  const MM = { '': 'M', '7': 'M', maj7: 'M', '6': 'M', add9: 'M', m: 'm', m7: 'm', N: 'N' }; // sus et dim : ni majeur ni mineur
+  const MM = { '': 'M', '7': 'M', maj7: 'M', '6': 'M', add9: 'M', '9': 'M', maj9: 'M', '13': 'M', m: 'm', m7: 'm', m9: 'm', m6: 'm', N: 'N' }; // sus et dim : ni majeur ni mineur
   const clampB = (b, g) => Math.max(0, Math.min(g.beats.length - 1, b));
   const spans = g => g.chords.map(c => ({ s: g.beats[clampB(c.b, g)], e: g.beats[clampB(c.e, g)], c })).filter(x => x.e > x.s).sort((a, b) => a.s - b.s);
   const keySpans = g => {

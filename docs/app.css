@@ -3,10 +3,10 @@
    Instrument Sans : sa largeur variable fait tenir « Fa♯m7/Do♯ » dans une case de téléphone.
    Mobile d'abord : un chant ouvert occupe tout l'écran, la correction se fait au pouce sans cacher la grille. */
 :root{color-scheme:light;--bg:#f2f4f5;--surf:#fff;--surf2:#e8ebee;--line:#d7dce1;--ink:#14181d;--mute:#586270;--dim:#7b8593;
---acc:#2340d9;--onacc:#fff;--accbg:#e5e9fd;--warn:#8a5a00;--warnbg:#fbefd2;--warnln:#d9a53a;--ok:#0b6b4b;--okbg:#dcf1e8;--bad:#b3261e;--badbg:#fbe6e4;--brand:#2340d9;--cc:var(--acc);
+--acc:#2340d9;--onacc:#fff;--accbg:#e5e9fd;--warn:#8a5a00;--warnbg:#fbefd2;--warnln:#d9a53a;--ok:#0b6b4b;--okbg:#dcf1e8;--bad:#b3261e;--badbg:#fbe6e4;--brand:#2340d9;--cc:var(--acc);--d0:#6b7480;--d1:#2340d9;--d2:#0b7285;--d3:#7a3fc4;--d4:#2c7a2c;--d5:#c23a0a;--d6:#b5176f;--d7:#7a5c2e;
 --wk:#fff;--bk:#1b2027;--sh:0 1px 2px rgba(20,24,29,.06),0 8px 24px rgba(20,24,29,.08);--f:"Instrument Sans",system-ui,sans-serif;--safe:env(safe-area-inset-bottom)}
 @media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#101317;--surf:#181c22;--surf2:#232931;--line:#313944;--ink:#eef1f4;--mute:#a3adba;--dim:#7d8896;
---acc:#8fa2ff;--onacc:#0c1233;--accbg:#232b55;--warn:#f0c469;--warnbg:#3a2f16;--warnln:#a67c24;--ok:#67d3a8;--okbg:#143a2c;--bad:#ff9a92;--badbg:#42201d;--wk:#e9edf1;--bk:#0a0c0f;--sh:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.35)}}
+--acc:#8fa2ff;--onacc:#0c1233;--accbg:#232b55;--d0:#a3adba;--d1:#8fa2ff;--d2:#5cc8dc;--d3:#c9a8ff;--d4:#7fd07f;--d5:#ff9e6b;--d6:#ff8cc6;--d7:#d8c090;--warn:#f0c469;--warnbg:#3a2f16;--warnln:#a67c24;--ok:#67d3a8;--okbg:#143a2c;--bad:#ff9a92;--badbg:#42201d;--wk:#e9edf1;--bk:#0a0c0f;--sh:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.35)}}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 html,body{margin:0;height:100%}
@@ -124,7 +124,7 @@ input[type=range]{accent-color:var(--acc)}
 .menu button:hover{background:var(--surf2)}.menu button:disabled{opacity:.45}
 #bverif{color:var(--ok)}
 .now{background:var(--surf);border:1px solid var(--line);border-radius:18px;padding:16px 18px}
-.now-ch b{display:block;font-size:64px;font-weight:650;line-height:1;letter-spacing:-.03em;white-space:nowrap;color:var(--acc)}
+.now-ch b{display:block;font-size:64px;font-weight:650;line-height:1;letter-spacing:-.03em;white-space:nowrap;color:var(--cc)}
 .now-ch b small{font-size:.48em;font-weight:600;letter-spacing:0;margin-left:2px}
 .now.nc .now-ch b{color:var(--dim)}
 .now-ch span{display:block;font-size:14px;color:var(--mute);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -141,7 +141,8 @@ input[type=range]{accent-color:var(--acc)}
 .info{display:flex;gap:6px 16px;flex-wrap:wrap;font-size:14px;color:var(--mute);margin-bottom:12px;align-items:center}
 .info b{color:var(--ink);font-weight:600}
 .lvchip{border:0;background:none;padding:0;min-height:32px;font-size:14px;color:var(--mute);cursor:pointer;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:4px}
-.vbar{display:flex;align-items:center;gap:8px;margin-bottom:12px}
+.vbar .btn.on{background:var(--accbg);border-color:var(--acc);color:var(--acc)}
+.vbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:12px}
 .doubtb{border-color:var(--warnln);background:var(--warnbg);color:var(--warn)}
 .tools{background:var(--surf);border:1px solid var(--line);border-radius:16px;padding:4px 16px;margin-bottom:14px}
 .tools .g{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:9px 0;border-top:1px solid var(--line)}
@@ -161,6 +162,13 @@ input[type=range]{accent-color:var(--acc)}
 .gch{display:flex;gap:3px}
 .gch button{flex:var(--w,1) 1 0;display:flex;align-items:baseline;justify-content:center;align-content:center;min-height:46px;padding:0 1px;border:1px solid transparent;border-radius:9px;background:var(--surf);font-weight:600;font-size:18px;line-height:44px;font-stretch:88%;cursor:pointer;white-space:nowrap;overflow:hidden;box-shadow:inset 0 0 0 1px var(--line)}
 .gch button.many{font-size:15px;font-stretch:75%}
+.gch button{flex-direction:column;align-items:center;min-height:54px;line-height:1.15}
+.dg{font-style:normal;font-size:12.5px;font-weight:650;line-height:1.2;color:var(--k)}
+.gch .dg{font-stretch:88%;color:var(--mute)}.gch .dc .dg{color:var(--k)}
+.gch button.dc:not(.nc,.cur)::before{content:"";align-self:stretch;flex:none;height:4px;margin:0 5px 5px;border-radius:2px;background:var(--k)}
+.gch button.dc.cur::before{content:"";flex:none;height:4px;margin-bottom:5px}
+.gch button.cur .dg{color:inherit}
+.next .dg{margin-left:6px;font-size:15px}
 .gch button small{font-size:.68em;font-weight:550;margin-left:1px}
 .gch button.nc{color:var(--dim);background:none}
 .gch button.db{background:var(--warnbg);box-shadow:inset 0 0 0 1px var(--warnln)}

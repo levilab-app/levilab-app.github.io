@@ -23,23 +23,24 @@ const DEG = { 0:'1', 1:'♭2', 2:'2', 3:'♭3', 4:'3', 5:'4', 6:'♯4', 7:'5', 8
 const DNUM = { 0:1, 2:2, 4:3, 5:4, 7:5, 9:6, 11:7 };
 // couleurs lues dans app.css (thème clair ou sombre du téléphone)
 const TH = {}, MQ_DARK = matchMedia('(prefers-color-scheme: dark)');
-function readTheme() { const cs = getComputedStyle(document.documentElement); ['bg', 'surf', 'surf2', 'line', 'ink', 'mute', 'dim', 'acc', 'onacc', 'accbg', 'warn', 'warnbg', 'warnln'].forEach(k => { TH[k] = cs.getPropertyValue('--' + k).trim() || '#888'; }); }
+function readTheme() { const cs = getComputedStyle(document.documentElement); ['bg', 'surf', 'surf2', 'line', 'ink', 'mute', 'dim', 'acc', 'onacc', 'accbg', 'warn', 'warnbg', 'warnln', 'd0', 'd1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7'].forEach(k => { TH[k] = cs.getPropertyValue('--' + k).trim() || '#888'; }); }
 readTheme();
 MQ_DARK.addEventListener('change', () => { readTheme(); if (W) refreshAll(); });
-const Q = { '':[0,4,7], m:[0,3,7], '7':[0,4,7,10], m7:[0,3,7,10], maj7:[0,4,7,11], sus4:[0,5,7], sus2:[0,2,7], dim:[0,3,6], '6':[0,4,7,9], add9:[0,4,7,2] };
-const QFR = { '':'', m:'m', '7':'7', m7:'m7', maj7:'7M', sus4:'sus4', sus2:'sus2', dim:'°', '6':'6', add9:'add9' };
-const QEN = Object.assign({}, QFR, { maj7:'maj7', dim:'dim' });
-const QLIST = ['', 'm', '7', 'm7', 'maj7', 'sus4', 'sus2', 'dim', '6', 'add9'];
-const QNAME = { '':'Majeur', m:'Mineur', '7':'7', m7:'m7', maj7:'7M', sus4:'sus4', sus2:'sus2', dim:'Diminué', '6':'6', add9:'add9' };
+const Q = { '':[0,4,7], m:[0,3,7], '7':[0,4,7,10], m7:[0,3,7,10], maj7:[0,4,7,11], sus4:[0,5,7], sus2:[0,2,7], dim:[0,3,6], '6':[0,4,7,9], add9:[0,4,7,2], '9':[0,4,7,10,2], m9:[0,3,7,10,2], maj9:[0,4,7,11,2], '13':[0,4,7,10,9], m6:[0,3,7,9], '7sus4':[0,5,7,10], m7b5:[0,3,6,10], dim7:[0,3,6,9], aug:[0,4,8] };
+const QFR = { '':'', m:'m', '7':'7', m7:'m7', maj7:'7M', sus4:'sus4', sus2:'sus2', dim:'°', '6':'6', add9:'add9', '9':'9', m9:'m9', maj9:'9M', '13':'13', m6:'m6', '7sus4':'7sus4', m7b5:'m7♭5', dim7:'°7', aug:'+' };
+const QEN = Object.assign({}, QFR, { maj7:'maj7', maj9:'maj9', dim:'dim', dim7:'dim7', aug:'aug' });
+const QLIST = ['', 'm', '7', 'm7', 'maj7', 'sus4', 'sus2', 'dim', '6', 'add9', '9', 'm9', 'maj9', '13', 'm6', '7sus4', 'm7b5', 'dim7', 'aug'];
+const QNAME = { '':'Majeur', m:'Mineur', '7':'7', m7:'m7', maj7:'7M', sus4:'sus4', sus2:'sus2', dim:'Diminué', '6':'6', add9:'add9', '9':'9', m9:'m9', maj9:'9M', '13':'13', m6:'m6', '7sus4':'7sus4', m7b5:'m7♭5', dim7:'Dim 7', aug:'Augmenté' };
 const STYLES = ['Louange','Adoration','Gospel','Cantique','Chorale','Instrumental','Autre'];
 const LEVELS = ['Débutant','Intermédiaire','Avancé'];
 const PEAKRATE = 100;
 // même numéro de version que dans index.html, sinon le navigateur peut garder un ancien moteur
 const WORKERJS = (() => { const t = document.querySelector('script[src^="worker.js"]'); return t ? t.getAttribute('src') : 'worker.js'; })();
 
-const PF = { view:'grid', nota:'fr', zoom:90, speed:1, met:false, syn:false, simp:false, inst:'piano', oct:false, vol:0.9, dock:true, lab:'note' };
+const PF = { view:'grid', nota:'fr', zoom:90, speed:1, met:false, syn:false, simp:false, inst:'piano', oct:false, vol:0.9, dock:true, lab:'note', dcol:true, abc:'fr' };
 try { const l = JSON.parse(localStorage.getItem('levilab-prefs') || '{}'); if (l && typeof l === 'object') Object.keys(PF).forEach(k => { if (typeof l[k] === typeof PF[k]) PF[k] = l[k]; }); } catch (e) {}
 if (!['fr','en','deg'].includes(PF.nota)) PF.nota = 'fr';
+PF.abc = PF.nota === 'deg' ? (PF.abc === 'en' ? 'en' : 'fr') : PF.nota;
 if (!['piano','basse','guitare'].includes(PF.inst)) PF.inst = 'piano';
 if (!['tl','grid'].includes(PF.view)) PF.view = 'grid';
 if (!['note','doigt','deg'].includes(PF.lab)) PF.lab = 'note';
@@ -70,14 +71,16 @@ function normKeys() {
 function nm(pc, sk) {
   const kk = ((sk || 0) % 12 + 12) % 12, p = ((pc % 12) + 12) % 12, rel = (p - kk + 12) % 12;
   const fl = [1,3,8,10].includes(rel) ? 1 : rel === 6 ? 0 : FLAT[kk];
-  const a = PF.nota === 'en' ? (fl ? EN_F : EN_S) : (fl ? FR_F : FR_S);
+  const a = PF.nota === 'en' || PF.nota === 'deg' && PF.abc === 'en' ? (fl ? EN_F : EN_S) : (fl ? FR_F : FR_S);
   return a[p];
 }
 const keyLabel = k => nm(k.pc + TR, k.mode === 'min' ? (k.pc + TR + 3) : k.pc + TR) + (k.mode === 'min' ? ' mineur' : ' majeur');
-const cq = c => !PF.simp ? c.q : (c.q === 'm' || c.q === 'm7') ? 'm' : c.q === 'dim' ? 'dim' : '';
+const cq = c => !PF.simp ? c.q : ['m', 'm7', 'm9', 'm6'].includes(c.q) ? 'm' : ['dim', 'dim7', 'm7b5'].includes(c.q) ? 'dim' : '';
 const relOf = (c, s) => ((c.r - keyAt(c.b, s).pc) % 12 + 12) % 12;
 const DOUBT = 0.8, isDoubt = c => c && c.q !== 'N' && c.cf != null && c.cf < DOUBT && !(W && W.ok);
-const ccol = c => (!c || c.q === 'N') ? TH.dim : TH.acc;
+// couleur du degré : une par note de la gamme, gris pour un accord étranger à la tonalité
+const dnum = c => DNUM[relOf(c)] || 0, dsub = c => clab(c, PF.nota === 'deg' ? (PF.abc === 'en' ? 'en' : 'fr') : 'deg');
+const ccol = c => (!c || c.q === 'N') ? TH.dim : PF.dcol ? TH['d' + dnum(c)] : TH.acc;
 function cparts(c, nota) {
   if (!c || c.q === 'N') return ['—', ''];
   nota = nota || PF.nota;
@@ -93,9 +96,9 @@ const LET = { fr: ['Do','Ré','Mi','Fa','Sol','La','Si'], en: ['C','D','E','F','
 function tone12(c, pc) {
   pc = ((pc % 12) + 12) % 12; const sk = spellKey(c.b), plain = nm(pc, sk);
   if (c.q === 'N') return plain;
-  const L = PF.nota === 'en' ? LET.en : LET.fr, rn = nm(c.r + TR, sk), li = L.findIndex(x => rn.replace(/[♯♭]/g, '') === x), iv = ((pc - c.r - TR) % 12 + 24) % 12;
+  const L = PF.nota === 'en' || PF.nota === 'deg' && PF.abc === 'en' ? LET.en : LET.fr, rn = nm(c.r + TR, sk), li = L.findIndex(x => rn.replace(/[♯♭]/g, '') === x), iv = ((pc - c.r - TR) % 12 + 24) % 12;
   if (li < 0) return plain;
-  const st = iv === 6 ? (c.q === 'dim' ? 4 : 3) : [0, 1, 1, 2, 2, 3, 3, 4, 5, 5, 6, 6][iv], l = (li + st) % 7, df = ((pc - LETPC[l] + 18) % 12) - 6;
+  const st = iv === 6 ? (['dim', 'dim7', 'm7b5'].includes(c.q) ? 4 : 3) : iv === 9 && c.q === 'dim7' ? 6 : iv === 8 && c.q === 'aug' ? 4 : [0, 1, 1, 2, 2, 3, 3, 4, 5, 5, 6, 6][iv], l = (li + st) % 7, df = ((pc - LETPC[l] + 18) % 12) - 6;
   return Math.abs(df) > 1 ? plain : L[l] + (df > 0 ? '♯' : df < 0 ? '♭' : '');
 }
 const fnLabel = iv => ({ 0:'1', 1:'♭9', 2:'9', 3:'3', 4:'3', 5:'4', 6:'5', 7:'5', 8:'5', 9:'6', 10:'7', 11:'7' })[iv];
@@ -666,7 +669,7 @@ function updateNow(force) {
     $('#now').classList.toggle('nc', !c || c.q === 'N');
     const p = cparts(c);
     $('#nname').innerHTML = esc(p[0]) + (p[1] ? `<small>${esc(p[1])}</small>` : '');
-    $('#nsub').textContent = !c || c.q === 'N' ? "Pas d'accord" : PF.nota === 'deg' ? clab(c, 'fr') + ' en ' + keyLabel(keyAt(c.b)) : 'Degré ' + clab(c, 'deg');
+    $('#nsub').textContent = !c || c.q === 'N' ? "Pas d'accord" : PF.nota === 'deg' ? dsub(c) + ' en ' + keyLabel(keyAt(c.b)) : 'Degré ' + clab(c, 'deg');
     $('#nnotes').textContent = c && c.q !== 'N' ? 'Notes : ' + cpcs(c).map(pc => tone12(c, pc)).join(' · ') : '';
     renderInst(); markNowChord();
     TL.need = true;
@@ -680,7 +683,7 @@ function updateNow(force) {
     const total = barOf(W.beats.length - 2);
     $('#nbar').textContent = k < W.down ? 'Intro' : `Mesure ${barOf(k)} / ${total}`;
     const j = nextChordFrom(ci, k);
-    if (j >= 0) { const n = W.chords[j]; $('#xname').textContent = clab(n); const d = n.b - k; $('#xin').textContent = d > 0 ? `dans ${d} temps` : ''; }
+    if (j >= 0) { const n = W.chords[j]; $('#xname').innerHTML = `${esc(clab(n))}<i class="dg" style="--k:${ccol(n)}">${esc(dsub(n))}</i>`; const d = n.b - k; $('#xin').textContent = d > 0 ? `dans ${d} temps` : ''; }
     else { $('#xname').textContent = '—'; $('#xin').textContent = 'fin du chant'; }
     markGridBar(false); showLyricNow(k);
   }
@@ -745,6 +748,7 @@ function draw() {
     if (c.q === 'N') { g.strokeStyle = TH.line; g.setLineDash([4, 4]); g.stroke(); g.setLineDash([]); }
     else {
       g.fillStyle = now ? TH.acc : db ? TH.warnbg : TH.surf2; g.fill();
+      if (!now && bw > 6) { g.fillStyle = ccol(c); rr(xa + 5, y + 8, bw - 7, 4, 2); g.fill(); rr(xa + 1.5, y + 4, bw, h - 8, 9); }
       if (db && !now) { g.strokeStyle = TH.warnln; g.stroke(); }
       if (now) { g.fillStyle = TH.onacc; g.globalAlpha = 0.45; const pw = clamp(X(cur) - xa - 2, 0, bw); rr(xa + 1.5, y + h - 8, pw, 4, 2); g.fill(); g.globalAlpha = 1; }
       if (bw > 14) {
@@ -753,6 +757,7 @@ function draw() {
         g.fillStyle = now ? TH.onacc : TH.ink; g.font = `600 ${big ? 24 : 16}px ${F}`; g.textBaseline = 'middle';
         const mw = g.measureText(p[0]).width; g.fillText(p[0], xa + 9, y + h / 2 + 1);
         if (p[1]) { g.font = `550 ${big ? 15 : 12}px ${F}`; g.fillText(p[1], xa + 10 + mw, y + h / 2 + (big ? 4 : 2)); }
+        if (h > 62) { g.fillStyle = now ? TH.onacc : ccol(c); g.font = `650 13px ${F}`; g.fillText(dsub(c), xa + 10, y + h - 20); }
         g.restore();
       }
     }
@@ -1197,7 +1202,7 @@ function renderGrid() {
       W.chords.forEach((c, ci) => { const o = Math.min(c.e, bar.z) - Math.max(c.b, bar.a); if (o > 0) parts.push([c, o, ci, c.b < bar.a]); });
       const mod = W.keys.find(k => k.b > 0 && k.b >= bar.a && k.b < bar.z);
       const lys = lyrLines().filter(l => isSung(l) && l.b != null && l.b >= bar.a && l.b < bar.z).map(l => l.t);
-      return `<div class="gbar" data-bar="${bar.no}"><span class="gn">${bar.no || 'Intro'}</span><div class="gch">${parts.map(([c, o, ci]) => { const p = cparts(c), len = p.join('').length; return `<button type="button" data-ci="${ci}" data-k="${Math.max(c.b, bar.a)}" class="${c.q === 'N' ? 'nc' : ''}${isDoubt(c) ? ' db' : ''}${len > (parts.length > 1 ? 2 : 6) ? ' many' : ''}" style="--w:${o}" aria-label="Mesure ${bar.no || 'intro'}, ${c.q === 'N' ? "pas d'accord" : esc(clab(c))}${isDoubt(c) ? ', à vérifier' : ''}">${c.q === 'N' ? '–' : esc(p[0]) + (p[1] ? `<small>${esc(p[1])}</small>` : '')}</button>`; }).join('')}</div>${mod ? `<em>→ ${esc(keyShort(mod))}</em>` : ''}${lys.length ? `<span class="gly">${esc(lys.join(' / '))}</span>` : ''}</div>`;
+      return `<div class="gbar" data-bar="${bar.no}"><span class="gn">${bar.no || 'Intro'}</span><div class="gch">${parts.map(([c, o, ci]) => { const p = cparts(c), len = p.join('').length; return `<button type="button" data-ci="${ci}" data-k="${Math.max(c.b, bar.a)}" class="${PF.dcol ? 'dc ' : ''}${c.q === 'N' ? 'nc' : ''}${isDoubt(c) ? ' db' : ''}${len > (parts.length > 1 ? 2 : 6) ? ' many' : ''}" style="--w:${o};--k:${ccol(c)}" aria-label="Mesure ${bar.no || 'intro'}, ${c.q === 'N' ? "pas d'accord" : esc(clab(c))}${isDoubt(c) ? ', à vérifier' : ''}">${c.q === 'N' ? '–' : `<span>${esc(p[0])}${p[1] ? `<small>${esc(p[1])}</small>` : ''}</span><i class="dg">${esc(dsub(c))}</i>`}</button>`; }).join('')}</div>${mod ? `<em>→ ${esc(keyShort(mod))}</em>` : ''}${lys.length ? `<span class="gly">${esc(lys.join(' / '))}</span>` : ''}</div>`;
     }).join('');
     const nA = bars.length ? (bars[0].no || 1) : 1, nZ = bars.length ? bars[bars.length - 1].no : 1;
     return `<section class="gsec"><div class="gsh"><button type="button" class="gname" data-sec="${s.i}" title="Renommer la section">${esc(disp)}</button><span class="mute sm sp">${nA}–${nZ}</span><button type="button" class="ic ghost" data-gplay="${s.i}" aria-label="Jouer ${esc(disp)}"><svg class="i" viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></svg></button><button type="button" class="ic ghost" data-gloop="${s.i}" aria-label="Boucler ${esc(disp)}"><svg class="i" viewBox="0 0 24 24"><path d="M4 12V9a3 3 0 0 1 3-3h12l-3-3M20 12v3a3 3 0 0 1-3 3H5l3 3"/></svg></button></div><div class="gbars" style="--cols:${cols}">${cells}</div></section>`;
@@ -1270,7 +1275,7 @@ function renderStudio() {
 
 /* ---------- contrôles ---------- */
 function syncControls() {
-  $('#tspeed').value = String(PF.speed); $('#tmet').checked = PF.met; $('#tsyn').checked = PF.syn; $('#tsimp').checked = PF.simp; $('#tvol').value = PF.vol; $('#tloop').checked = LOOP.on;
+  $('#tspeed').value = String(PF.speed); $('#tmet').checked = PF.met; $('#tsyn').checked = PF.syn; $('#tsimp').checked = PF.simp; $('#tdcol').checked = PF.dcol; { const bd = $('#bdeg'); bd.setAttribute('aria-pressed', String(PF.nota === 'deg')); bd.classList.toggle('on', PF.nota === 'deg'); } $('#tvol').value = PF.vol; $('#tloop').checked = LOOP.on;
   $$('#tnota button').forEach(b => b.classList.toggle('on', b.dataset.n === PF.nota));
   $$('#tview button').forEach(b => b.classList.toggle('on', b.dataset.v === PF.view));
   $('.tlw').hidden = PF.view !== 'tl'; $('.tlh').hidden = PF.view !== 'tl';
@@ -1283,11 +1288,14 @@ $('#tnext').addEventListener('click', () => gotoBar(1));
 $('#tspeed').addEventListener('change', e => { PF.speed = +e.target.value; audio.playbackRate = PF.speed; SCH.last = W ? bIdx(audio.currentTime) : -1; savePF(); });
 $('#tmet').addEventListener('change', e => { PF.met = e.target.checked; if (PF.met) ac(); savePF(); });
 $('#tsyn').addEventListener('change', e => { PF.syn = e.target.checked; if (PF.syn) ac(); savePF(); });
+$('#tdcol').addEventListener('change', e => { PF.dcol = e.target.checked; savePF(); refreshAll(); });
+$('#bdeg').addEventListener('click', () => setNota(PF.nota === 'deg' ? PF.abc : 'deg'));
+function setNota(n) { PF.nota = n; if (n !== 'deg') PF.abc = n; savePF(); syncControls(); refreshAll(); }
 $('#tsimp').addEventListener('change', e => { PF.simp = e.target.checked; savePF(); refreshAll(); });
 $('#tvol').addEventListener('input', e => { PF.vol = +e.target.value; audio.volume = PF.vol; savePF(); });
 $('#tloop').addEventListener('change', e => { if (!W) return; if (e.target.checked && !(LOOP.b > LOOP.a)) { const k = bIdx(audio.currentTime || 0); loopBar(k, k); } else { LOOP.on = e.target.checked; TL.need = true; } });
 $('#tloopbar').addEventListener('click', () => { if (!W) return; const k = bIdx(audio.currentTime || 0); loopBar(k, k); });
-$('#tnota').addEventListener('click', e => { const b = e.target.closest('[data-n]'); if (!b) return; PF.nota = b.dataset.n; savePF(); syncControls(); refreshAll(); });
+$('#tnota').addEventListener('click', e => { const b = e.target.closest('[data-n]'); if (b) setNota(b.dataset.n); });
 $('#ttm').addEventListener('click', () => { TR = Math.max(-6, TR - 1); syncControls(); refreshAll(); applyAudioShift(); });
 $('#ttp').addEventListener('click', () => { TR = Math.min(6, TR + 1); syncControls(); refreshAll(); applyAudioShift(); if (TR === 1 && !$('#taudio').checked) toast("La transposition change l'affichage, le piano et les accords joués. Coche « Audio aussi » pour transposer l'enregistrement.", 5000); });
 $('#taudio').addEventListener('change', () => applyAudioShift());
@@ -1612,6 +1620,15 @@ let IMPORTING = false;
 const keysOf = res => (Array.isArray(res.keys) && res.keys.length ? res.keys : [{ b: 0, pc: res.key.pc, mode: res.key.mode }]).map(k => ({ b: k.b, pc: k.pc, mode: k.mode }));
 const autoOf = res => JSON.parse(JSON.stringify({ ver: res.ver || '', bpm: res.bpm, down: res.down, bpb: res.bpb, key: res.key, keys: keysOf(res), beats: res.beats, chords: res.chords }));
 const hasStems = S => ['basse', 'batterie', 'autres'].every(t => hasStem(S, t));
+// grille écrite par le serveur (modèles d'accords et de temps) : on ne garde que ce qui est lisible
+function iaGrid(S) {
+  const g = S && iaState(S.ia) === 'fini' ? S.ia.grille : null;
+  if (!g || !Array.isArray(g.beats) || !Array.isArray(g.chords) || typeof g.ver !== 'string') return null;
+  try {
+    const d = fromDetail(Object.assign({}, g, { chords: g.chords.map(c => { const o = { b: c.b, e: c.e, r: c.r, q: c.q }; if (c.bs != null) o.s = c.bs; if (c.cf != null) o.c = c.cf; if (c.alt) o.a = c.alt; return o; }) }), null, null, null, null);
+    return d.chords.length ? { ver: g.ver, bpm: d.bpm, bpb: d.bpb, down: d.down, beats: d.beats, chords: d.chords, keys: d.keys, key: { pc: d.keys[0].pc, mode: d.keys[0].mode } } : null;
+  } catch (e) { return null; }
+}
 async function monoOf(blob) { return toMono(await ac().decodeAudioData((await blob.arrayBuffer()).slice(0))); }
 // détection sur les pistes séparées : batterie pour les temps, basse pour les fondamentales et renversements, autres pour l'harmonie
 async function detectStems(original, get, prog) {
@@ -1623,16 +1640,33 @@ async function detectStems(original, get, prog) {
   }
   return runAnalysis(mix.samples, mix.sr, prog, stems);
 }
+// garde les sections (couplet, refrain…) à la même seconde, ramenées au début de mesure le plus proche
+function secsAt(secs, old, res) {
+  const bars = res.beats.map((t, i) => i).filter(i => i >= res.down && (i - res.down) % res.bpb === 0), out = [];
+  secs.forEach(s => {
+    const t = old[clamp(s.b, 0, old.length - 1)]; let b = 0;
+    if (s.b > 0 && bars.length) b = bars.reduce((p, i) => Math.abs(res.beats[i] - t) < Math.abs(res.beats[p] - t) ? i : p, bars[0]);
+    if (!out.length) b = 0;
+    if (out.length && out[out.length - 1].b >= b) return;
+    out.push({ b, name: s.name });
+  });
+  return out;
+}
 // remplace la grille par une nouvelle détection, en gardant les paroles à la même seconde
 function applyDetection(S, res) {
   pushUndo();
   const old = S.beats, secs = lyrLines().map(l => l.b == null ? null : old[clamp(l.b, 0, old.length - 1)]);
-  Object.assign(S, { tuning: res.tuning || 0, key: res.key, keys: keysOf(res), sections: res.sections || [], bpm: res.bpm, bpb: res.bpb, down: res.down, beats: res.beats, chords: res.chords, auto: autoOf(res), ok: false });
+  Object.assign(S, { tuning: res.tuning == null ? S.tuning || 0 : res.tuning, key: res.key, keys: keysOf(res), sections: res.sections || secsAt(S.sections || [], old, res), bpm: res.bpm, bpb: res.bpb, down: res.down, beats: res.beats, chords: res.chords, auto: autoOf(res), ok: false });
   lyrLines().forEach((l, i) => { if (secs[i] != null) l.b = nearestBeat(secs[i]); });
   TL.sel = -1; LOOP.on = false; NOW.li = -2; markDirty(); refreshAll();
 }
 // mode : '' = audio d'origine, 'pistes' = pistes séparées de l'IA, 'musique' = piste musique seule (chants analysés avant ia-1.3)
 async function reanalyse(mode) {
+  if (mode === 'ia') {
+    const g = iaGrid(W); if (!g || IMPORTING) return;
+    if (!(await askConfirm("Reprendre la grille de l'IA remplace le tempo, les mesures, la tonalité et les accords de ce chant (tu pourras annuler). Les paroles et les sections restent à la même seconde.", 'Reprendre'))) return;
+    applyDetection(W, g); toast("Grille de l'IA reprise : vérifie-la, puis enregistre.", 4000); return;
+  }
   if (!W || !W.file || IMPORTING) return;
   if (mode && !(mode === 'pistes' ? hasStems(W) : hasStem(W, 'musique'))) { toast("Les pistes ne sont pas encore prêtes : lance d'abord l'analyse IA.", 4000); return; }
   if (!(await askConfirm(`Relancer la détection${mode ? ' sans la voix' : ''} remplace le tempo, les mesures, la tonalité et les accords de ce chant (tu pourras annuler). Les paroles calées sont recalées sur les nouveaux temps.`, 'Ré-analyser'))) return;
@@ -1657,6 +1691,13 @@ function untouched(S) {
 }
 // après l'IA : la grille est refaite sur les pistes séparées, seulement si personne ne l'a retouchée
 async function autoStems(S) {
+  const g = iaGrid(S);
+  if (g) { // le serveur a fait la grille : rien à calculer ici
+    if (W !== S || S.stemTried || IMPORTING || SAVING || !K.on || !canOwn() || (S.auto && S.auto.ver === g.ver) || !untouched(S)) return;
+    S.stemTried = true; applyDetection(S, g); renderIA();
+    toast("Accords, mesures et tonalité refaits par l'IA. Vérifie, puis enregistre (Ctrl+Z pour revenir).", 6000);
+    return;
+  }
   if (!S || W !== S || S.stemTried || IMPORTING || !S.file || !K.on || !canOwn() || !hasStems(S) || /\+pistes/.test((S.auto && S.auto.ver) || '') || !untouched(S)) return;
   S.stemTried = true; S.stemBusy = true; renderIA();
   try {
@@ -1669,7 +1710,7 @@ async function autoStems(S) {
 }
 /* ---------- analyse IA (voix / musique / paroles) ---------- */
 const IA = { timer: null };
-const IASTEP = { telechargement: "Récupération de l'audio", separation: 'Séparation de la voix et de la musique', paroles: 'Écriture des paroles', envoi: 'Envoi des pistes' };
+const IASTEP = { telechargement: "Récupération de l'audio", separation: 'Séparation de la voix et de la musique', accords: 'Écoute des temps et des accords', paroles: 'Écriture des paroles', envoi: 'Envoi des pistes' };
 const TRACKS = [['original', 'Original'], ['musique', 'Musique'], ['voix', 'Voix']];
 function iaState(ia) {
   if (!ia || typeof ia !== 'object') return '';
@@ -1748,8 +1789,8 @@ function renderIA() {
   if (st === 'fini') {
     const n = iaLines(W).filter(l => l.t).length;
     h = `<h3>Piste écoutée</h3><div class="seg" id="iatrack" role="group" aria-label="Piste écoutée">${TRACKS.map(([k, l]) => `<button type="button" data-track="${k}" class="${W.track === k ? 'on' : ''}"${k !== 'original' && !hasStem(W, k) ? ' disabled' : ''}>${l}</button>`).join('')}</div>
-      <span class="mute sm">${n ? `${n} ligne${n > 1 ? 's' : ''} de paroles${ia.langue ? ' en ' + esc(IALNAME[ia.langue] || String(ia.langue)) : ''}` : 'Pas de paroles détectées'}${hasStems(W) ? '' : " · relance l'IA pour avoir la basse et la batterie séparées"}</span>
-      ${W.stemBusy ? '<span class="iahd"><span class="iaspin" aria-hidden="true"></span><span>Accords refaits sur les pistes séparées…</span></span>' : can && hasStem(W, 'musique') ? '<button type="button" class="btn" data-ia="chords">Refaire la grille sans la voix</button>' : ''}
+      <span class="mute sm">${n ? `${n} ligne${n > 1 ? 's' : ''} de paroles${ia.langue ? ' en ' + esc(IALNAME[ia.langue] || String(ia.langue)) : ''}` : 'Pas de paroles détectées'}${hasStems(W) ? '' : " · relance l'IA pour avoir la basse et la batterie séparées"}${iaGrid(W) ? '' : " · relance l'IA pour avoir les nouveaux accords"}</span>
+      ${W.stemBusy ? '<span class="iahd"><span class="iaspin" aria-hidden="true"></span><span>Accords refaits sur les pistes séparées…</span></span>' : can && iaGrid(W) ? '<button type="button" class="btn" data-ia="grille">Reprendre la grille de l\'IA</button>' : can && hasStem(W, 'musique') ? '<button type="button" class="btn" data-ia="chords">Refaire la grille sans la voix</button>' : ''}
       ${run("Relancer l'IA")}`;
   } else if (st === 'en_attente' || st === 'en_cours') {
     const step = st === 'en_attente' ? 'Démarrage du serveur (jusqu\'à une minute)' : (IASTEP[ia.etape] || 'Analyse en cours');
@@ -1767,6 +1808,7 @@ $('#sia').addEventListener('click', e => {
   const t = e.target.closest('[data-track]'); if (t) { setTrack(t.dataset.track); return; }
   const b = e.target.closest('[data-ia]'); if (!b || !W) return;
   if (b.dataset.ia === 'run') startIA(W, false, $('#ialang') ? $('#ialang').value : '');
+  else if (b.dataset.ia === 'grille') reanalyse('ia');
   else if (b.dataset.ia === 'chords') reanalyse(hasStems(W) ? 'pistes' : 'musique');
 });
 // paroles de l'IA ([{t, s, e}] en secondes) → lignes calées sur les temps, une ligne vide quand la pause dépasse 2,5 s
@@ -2058,7 +2100,7 @@ function openScore() {
   $('#scgo').addEventListener('click', async () => {
     if (SCORING) return;
     SCORING = true; $('#scgo').disabled = true;
-    const mix = [], mixP = [], pis = []; let fail = 0;
+    const mix = [], mixP = [], pis = [], mixG = [], gri = []; let fail = 0;
     try {
       for (let i = 0; i < ids.length; i++) {
         if (!alive()) return;
@@ -2067,6 +2109,7 @@ function openScore() {
           const S = await load(ids[i].id), ref = gridOf(S), o = await LV.download(S.audioPath), m = await monoOf(o);
           const a = LVScore.compare(ref, gridOf(await runAnalysis(m.samples, m.sr, () => {})));
           mix.push(a);
+          const ig = iaGrid(S); if (ig) { gri.push(LVScore.compare(ref, gridOf(ig))); mixG.push(a); }
           if (hasStems(S)) { const b = LVScore.compare(ref, gridOf(await detectStems(o, t => LV.download(S.ia.pistes[t]), () => {}))); pis.push(b); mixP.push(a); }
         } catch (e) { fail++; }
       }
@@ -2075,6 +2118,7 @@ function openScore() {
       const cols = [{ name: 'Mélange', t: LVScore.total(mix) }];
       // comparaison juste : les mêmes chants dans les deux colonnes
       if (pis.length) { if (mixP.length !== mix.length) cols.push({ name: 'Mélange (mêmes chants)', t: LVScore.total(mixP) }); cols.push({ name: 'Pistes séparées', t: LVScore.total(pis) }); }
+      if (gri.length) { if (mixG.length !== mix.length) cols.push({ name: 'Mélange (chants avec IA)', t: LVScore.total(mixG) }); cols.push({ name: "Grille de l'IA", t: LVScore.total(gri) }); }
       $('#scout').innerHTML = scoreTable(cols);
       msg((fail ? `${fail} chant${fail > 1 ? 's' : ''} en échec. ` : '') + (pis.length ? '' : "Aucun chant vérifié n'a encore les pistes séparées : relance l'IA sur ces chants pour comparer."));
     } finally { SCORING = false; if (alive() && $('#scgo')) $('#scgo').disabled = false; }
