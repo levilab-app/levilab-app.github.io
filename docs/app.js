@@ -2137,7 +2137,7 @@ function updateDoubt() {
   b.hidden = !n; b.textContent = `À vérifier (${n})`;
 }
 $('#bdoubt').addEventListener('click', () => { if (!W) return; if (!editing()) setEdit(true); nextDoubt(); });
-function refreshAll() { if (!W) return; syncEdit(); NOW.li = -2; autoLevel(W); updateDoubt(); renderGrid(); NOW.ci = -2; NOW.bi = -1; IV.prev = null; renderHead(); renderTools(); renderEditor(); updateNow(true); TL.need = true; if (!$('#lyr').hidden) renderLyrPanel(); }
+function refreshAll() { if (!W) return; syncKeys(); syncEdit(); NOW.li = -2; autoLevel(W); updateDoubt(); renderGrid(); NOW.ci = -2; NOW.bi = -1; IV.prev = null; renderHead(); renderTools(); renderEditor(); updateNow(true); TL.need = true; if (!$('#lyr').hidden) renderLyrPanel(); }
 function renderStudio() {
   $('#sempty').hidden = !!W; $('#sbody').hidden = !W; syncSong(); placeInst(); if (!W) $('#resume').hidden = true;
   if (!W) return;
@@ -2151,7 +2151,7 @@ function syncControls() {
   $$('#tnota button').forEach(b => b.classList.toggle('on', b.dataset.n === PF.nota));
   $$('#tview button').forEach(b => b.classList.toggle('on', b.dataset.v === PF.view));
   $('.tlw').hidden = PF.view !== 'tl'; $('.tlh').hidden = PF.view !== 'tl';
-  $('#ttv').textContent = 'Transposition ' + (TR > 0 ? '+' : '') + TR;
+  syncKeys();
   audio.playbackRate = PF.speed; audio.volume = PF.vol;
 }
 $('#tplay').addEventListener('click', togglePlay);
@@ -2199,8 +2199,31 @@ $('#tvol').addEventListener('input', e => { PF.vol = +e.target.value; audio.volu
 $('#tloop').addEventListener('change', e => { if (!W) return; if (e.target.checked && !(LOOP.b > LOOP.a)) loopHere(); else { LOOP.on = e.target.checked; LOOP.in = false; loopChanged(); } });
 $('#tloopbar').addEventListener('click', () => { if (!W) return; const k = bIdx(audio.currentTime || 0); loopBar(k, k); });
 $('#tnota').addEventListener('click', e => { const b = e.target.closest('[data-n]'); if (b) setNota(b.dataset.n); });
-$('#ttm').addEventListener('click', () => { TR = Math.max(-6, TR - 1); syncControls(); refreshAll(); applyAudioShift(); });
-$('#ttp').addEventListener('click', () => { TR = Math.min(6, TR + 1); syncControls(); refreshAll(); applyAudioShift(); if (TR === 1 && !$('#taudio').checked) toast("La transposition change l'affichage, le piano et les accords joués. Coche « Audio aussi » pour transposer l'enregistrement.", 5000); });
+// tonalité choisie : on montre la note visée (Sol, La…) plutôt que « +2 » ; TR reste l'écart en demi-tons (−6 à +6)
+const semiTxt = n => Math.abs(n) + ' demi-ton' + (Math.abs(n) > 1 ? 's' : '') + (n > 0 ? ' plus haut' : ' plus bas');
+function syncKeys() {
+  const box = $('#tkeys'), k0 = W && W.keys && W.keys[0];
+  $('#ttm').disabled = !k0 || TR <= -6; $('#ttp').disabled = !k0 || TR >= 6;
+  if (!k0) { $('#ttkey').textContent = '—'; $('#ttv').textContent = ''; box.hidden = true; return; }
+  const mi = k0.mode === 'min', name = p => nm(p, mi ? p + 3 : p) + (mi ? 'm' : '');
+  $('#ttkey').textContent = keyLabel(k0);
+  $('#ttv').textContent = TR ? `À l'origine ${keyLabel({ pc: k0.pc - TR, mode: k0.mode })} · ${semiTxt(TR)}` : "Tonalité d'origine";
+  if (W.keys.length > 1) $('#ttv').textContent += ' · les modulations suivent';
+  const cur = (k0.pc + TR + 120) % 12, org = (k0.pc % 12 + 12) % 12;
+  box.hidden = false;
+  box.innerHTML = [0,1,2,3,4,5,6,7,8,9,10,11].map(p => `<button type="button" data-p="${p}" class="${p === cur ? 'on' : ''}${p === org ? ' orig' : ''}" aria-pressed="${p === cur}"${p === org ? ' title="Tonalité d\'origine"' : ''}>${name(p)}</button>`).join('');
+}
+function setTR(v) {
+  const was = TR; TR = clamp(v, -6, 6); if (TR === was) return;
+  syncControls(); refreshAll(); applyAudioShift();
+  if (!was && TR && !$('#taudio').checked) toast("Les accords, le piano et les accords joués changent de tonalité. Coche « Transposer aussi l'audio » pour l'enregistrement.", 5000);
+}
+$('#ttm').addEventListener('click', () => setTR(TR - 1));
+$('#ttp').addEventListener('click', () => setTR(TR + 1));
+$('#tkeys').addEventListener('click', e => {
+  const b = e.target.closest('[data-p]'); if (!b || !W) return;
+  const d = ((+b.dataset.p - W.keys[0].pc) % 12 + 12) % 12; setTR(d > 6 ? d - 12 : d);
+});
 $('#taudio').addEventListener('change', () => applyAudioShift());
 function encodeWav(x, sr) {
   const b = new ArrayBuffer(44 + x.length * 2), v = new DataView(b), w = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };

@@ -165,7 +165,8 @@
         <div class="block">
           <h3>Affichage des accords</h3>
           <div class="row"><span>Notation</span><div class="seg" id="tnota" role="group" aria-label="Notation des accords"><button type="button" data-n="fr">Do Ré</button><button type="button" data-n="en">C D</button><button type="button" data-n="deg">Degrés</button></div></div>
-          <div class="row"><span id="ttv">Transposition 0</span><span class="tg"><button type="button" class="ic" id="ttm" aria-label="Transposer d'un demi-ton plus bas">−</button><button type="button" class="ic" id="ttp" aria-label="Transposer d'un demi-ton plus haut">+</button></span></div>
+          <div class="row trow"><span>Tonalité<small class="mute" id="ttv"></small></span><span class="tg"><button type="button" class="ic" id="ttm" aria-label="Un demi-ton plus bas">−</button><b id="ttkey">—</b><button type="button" class="ic" id="ttp" aria-label="Un demi-ton plus haut">+</button></span></div>
+          <div class="keys" id="tkeys" role="group" aria-label="Choisir la tonalité"></div>
           <label class="row sw"><span>Transposer aussi l'audio</span><input type="checkbox" id="taudio"></label>
           <label class="row sw"><span>Une couleur par degré</span><input type="checkbox" id="tdcol"></label>
           <label class="row sw"><span>Simplifier les accords</span><input type="checkbox" id="tsimp"></label>
