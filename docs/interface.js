@@ -38,9 +38,9 @@
   }
   // remplissage des curseurs (la partie à gauche du pouce)
   const fill = r => { const a = +r.min || 0, b = +r.max || 1, v = +r.value; r.style.setProperty('--p', ((v - a) / (b - a) * 100).toFixed(1) + '%'); };
-  const fillAll = () => $$('.tpg input[type=range]').forEach(fill);
+  const fillAll = () => $$('input[type=range]:not(.seek)').forEach(fill);
   // les réglettes du mixeur aussi (reconstruites par app.js : on les suit)
-  document.addEventListener('input', e => { if (e.target.type === 'range' && e.target.closest('.mxr,.tpg')) fill(e.target); }, true);
+  document.addEventListener('input', e => { if (e.target.type === 'range' && !e.target.classList.contains('seek')) fill(e.target); }, true);
   const mb = $('#mixbox'); if (mb) new MutationObserver(() => $$('.mxr input[type=range]', mb).forEach(fill)).observe(mb, { childList: true, subtree: true });
   if (more) {
     new MutationObserver(() => { if (more.classList.contains('open')) { fillAll(); setTimeout(fillAll, 60); } }).observe(more, { attributes: true, attributeFilter: ['class'] });
@@ -161,10 +161,10 @@
 
   /* ---------- réglage « Sons de l'interface » ---------- */
   const ts1 = $('#tuis'), tv = $('#tuiv');
-  function syncUI() { if (ts1) ts1.checked = UI.snd; if (tv) { tv.value = UI.vol; tv.disabled = !UI.snd; } }
+  function syncUI() { if (ts1) ts1.checked = UI.snd; if (tv) { tv.value = UI.vol; tv.disabled = !UI.snd; fill(tv); } }
   if (ts1) ts1.addEventListener('change', () => { UI.snd = ts1.checked; saveUI(); syncUI(); if (UI.snd) play('ok'); });
   if (tv) { tv.addEventListener('input', () => { UI.vol = +tv.value; saveUI(); }); tv.addEventListener('change', () => play('ok')); }
-  syncUI();
+  syncUI(); fillAll();
 
   window.LVUI = { play, toast: onToast };
 })();

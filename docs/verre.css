@@ -418,3 +418,26 @@ select option,select optgroup{background-color:#fff;color:#14181d}
 .pbar i{position:relative;overflow:hidden}
 .pbar i::after{content:"";position:absolute;inset:0;transform:translateX(-100%);background:linear-gradient(90deg,transparent,rgba(255,255,255,.45),transparent);animation:lvshim 1.6s ease-in-out infinite}
 [data-rm="2"] .pbar i::after{animation:none!important}
+/* ---------- oublis repérés au tour complet ---------- */
+/* champs de saisie visibles sur les cartes, surtout en sombre ; anneau cobalt quand on écrit */
+input:is([type=text],[type=search],[type=email],[type=password],[type=number]),textarea{background:color-mix(in srgb,var(--ink) 6%,transparent);box-shadow:inset 0 0 0 1px var(--line);transition:box-shadow .2s,background-color .2s}
+input:is([type=text],[type=search],[type=email],[type=password],[type=number]):focus,textarea:focus{outline:0;background:color-mix(in srgb,var(--ink) 3%,transparent);box-shadow:inset 0 0 0 1.5px var(--acc),0 0 0 4px var(--accbg)}
+::placeholder{color:var(--dim);opacity:1}
+/* champ + bouton sur une ligne (compte, membres) : le champ prend la place, le bouton reste compact */
+.sheet .acts:has(>input) .btn,[data-device=phone] .sheet .acts:has(>input) .btn{flex:none;padding:0 18px}
+.sheet .acts:has(>input)>input{min-width:0}
+/* écran de connexion : l'icône de l'appli en tête */
+.authf::before{content:"";display:block;width:68px;height:68px;margin:2px auto 14px;border-radius:17px;background:url(icon-192.png) center/cover;box-shadow:0 10px 24px -10px rgba(30,50,160,.6),inset 0 0 0 .5px rgba(255,255,255,.25)}
+.authf .btn.pri{width:100%;min-height:48px;margin-top:6px}
+/* réglettes restantes (volume des sons…) : piste fine remplie en cobalt, pouce blanc */
+input[type=range]:not(.seek):not(:is(.tpg,.mxr) *){-webkit-appearance:none;appearance:none;height:28px;background:none;cursor:pointer}
+input[type=range]:not(.seek):not(:is(.tpg,.mxr) *)::-webkit-slider-runnable-track{height:6px;border-radius:9px;background:linear-gradient(90deg,var(--acc) var(--p,50%),color-mix(in srgb,var(--ink) 12%,transparent) var(--p,50%))}
+input[type=range]:not(.seek):not(:is(.tpg,.mxr) *)::-moz-range-track{height:6px;border-radius:9px;background:color-mix(in srgb,var(--ink) 12%,transparent)}
+input[type=range]:not(.seek):not(:is(.tpg,.mxr) *)::-moz-range-progress{height:6px;border-radius:9px;background:var(--acc)}
+input[type=range]:not(.seek):not(:is(.tpg,.mxr) *)::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;margin-top:-9px;border-radius:50%;background:#fff;border:0;box-shadow:0 0 0 .5px rgba(0,0,0,.08),0 3px 8px rgba(0,0,0,.25);transition:scale .25s var(--spring-pop)}
+input[type=range]:not(.seek):not(:is(.tpg,.mxr) *)::-moz-range-thumb{width:24px;height:24px;border-radius:50%;background:#fff;border:0;box-shadow:0 0 0 .5px rgba(0,0,0,.08),0 3px 8px rgba(0,0,0,.25)}
+input[type=range]:not(.seek):not(:is(.tpg,.mxr) *):active::-webkit-slider-thumb{scale:1.12}
+input[type=range]:disabled{opacity:.4;cursor:default}
+/* texte sélectionné et barres de défilement aux couleurs de l'appli */
+::selection{background:color-mix(in srgb,var(--acc) 32%,transparent)}
+*{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--ink) 22%,transparent) transparent}
