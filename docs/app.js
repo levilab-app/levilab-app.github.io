@@ -2,13 +2,22 @@
 'use strict';
 const $ = s => document.querySelector(s), $$ = s => Array.from(document.querySelectorAll(s));
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const MQ_RM = matchMedia('(prefers-reduced-motion: reduce)'); let RM = MQ_RM.matches;
-// réglage « Animations » : automatique (suit l'appareil), oui ou non
-function setRM(a) { RM = a === 'off' || (a !== 'on' && MQ_RM.matches); document.documentElement.dataset.rm = RM ? '1' : '0'; }
+const MQ_RM = matchMedia('(prefers-reduced-motion: reduce)'); let RM = MQ_RM.matches, SOFT = false;
+// réglage « Animations » : automatique (suit l'appareil), oui ou non.
+// En automatique, un appareil qui demande moins d'animations garde des fondus doux, sans mouvement (comme Apple) : data-rm = 2.
+function setRM(a) { RM = a === 'off' || (a !== 'on' && MQ_RM.matches); SOFT = RM && a !== 'off'; document.documentElement.dataset.rm = !RM ? '0' : SOFT ? '2' : '1'; }
 setRM('auto'); MQ_RM.addEventListener('change', () => setRM(PF.anim));
 // toutes les animations passent par ici : seulement déplacement, échelle et transparence, jamais si l'appareil demande moins d'animations
-const SPRING = 'cubic-bezier(.2,1.4,.4,1)', EASE = 'cubic-bezier(.2,.8,.2,1)';
-function anim(n, kf, ms, ease, opt) { if (RM || !n || !n.animate) return null; return n.animate(kf, Object.assign({ duration: ms, easing: ease || EASE }, opt)); }
+// ressort mesuré (amortissement 0,62) : un léger dépassement, puis il se pose
+const SPRING = window.CSS && CSS.supports && CSS.supports('transition-timing-function', 'linear(0,1)') ? 'linear(0,.048,.167,.32,.483,.638,.773,.882,.966,1.024,1.06,1.078,1.084,1.079,1.069,1.057,1.043,1.03,1.019,1.01,1.003,.998,.995,.993,.993,.994,.995,.996,.998,.999,1)' : 'cubic-bezier(.2,1.4,.4,1)', EASE = 'cubic-bezier(.2,.8,.2,1)';
+function anim(n, kf, ms, ease, opt) {
+  if (!n || !n.animate) return null;
+  if (RM) { // moins d'animations : seulement le fondu, s'il y en a un
+    if (!SOFT || !kf.some(k => 'opacity' in k)) return null;
+    return n.animate(kf.map(k => ({ opacity: k.opacity == null ? 1 : k.opacity })), Object.assign({}, opt, { duration: Math.min(ms, 200), easing: 'ease' }));
+  }
+  return n.animate(kf, Object.assign({ duration: ms, easing: ease || EASE }, opt));
+}
 const pop = (n, k, ms) => anim(n, [{ transform: `scale(${k || 1.12})` }, { transform: 'scale(1)' }], ms || 260);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 /* téléphone ou ordinateur : mise en page choisie automatiquement */
@@ -944,6 +953,8 @@ function seek(t) {
   countStop(); schReset(t); LOOP.in = false;
   glide(); TL.need = true; updateNow(false);
 }
+// pour interface.js : pas de son d'interface pendant un chant ou un décompte
+window.LVA = { playing: () => !audio.paused || !!CNT };
 function setPlayIcon() {
   const p = !audio.paused || (SCR.on && SCR.resume) || !!CNT;
   $('#tplayi').innerHTML = p ? '<path d="M6 4h4v16H6zM14 4h4v16h-4z" fill="currentColor"/>' : '<path d="M7 4l13 8-13 8z" fill="currentColor"/>';
@@ -1585,7 +1596,7 @@ function renderRead() {
 }
 $('#lyread').addEventListener('click', e => { if (!W) return; if (e.target.closest('[data-goto]')) { LY.mode = 'text'; renderLyrPanel(); return; } const p = e.target.closest('[data-i]'); if (!p) return; const l = lyrLines()[+p.dataset.i]; if (l && l.b != null) seek(bt(l.b)); });
 // onglets du chant ; sur ordinateur, l'instrument reste affiché à droite
-function tabLine() { const b = $(`#stabs [data-tab="${$('#sbody').dataset.tab}"]`), i = $('#stind'); if (!b || !b.offsetWidth) return; i.style.transform = `translateX(${b.offsetLeft}px) scaleX(${b.offsetWidth / 100})`; }
+function tabLine() { const b = $(`#stabs [data-tab="${$('#sbody').dataset.tab}"]`), i = $('#stind'); if (!b || !b.offsetWidth) return; i.style.width = b.offsetWidth + 'px'; i.style.transform = `translateX(${b.offsetLeft}px)`; }
 new ResizeObserver(tabLine).observe($('#stabs'));
 function setTab(t) {
   if (t === 'inst' && !isPhone()) t = 'grid';

@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>LéviLab</title>
 <meta name="description" content="LéviLab : écouter, comprendre et corriger ensemble les grilles de nos chants.">
-<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2f4f5">
-<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#101317">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#edf0f6">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#06080d">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="LéviLab">
@@ -15,8 +15,9 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wdth,wght@75..100,400..700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..750&family=Instrument+Sans:wdth,wght@75..100,400..700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="app.css?v=20261202c">
+<link rel="stylesheet" href="verre.css?v=20261202c">
 </head>
 <body>
 <header class="top">
@@ -171,7 +172,9 @@
           <label class="row sw"><span>Une couleur par degré</span><input type="checkbox" id="tdcol"></label>
           <label class="row sw"><span>Simplifier les accords</span><input type="checkbox" id="tsimp"></label>
           <div class="row"><span>Animations</span><select class="sel" id="tanim" aria-label="Animations"><option value="auto">Auto</option><option value="on">Oui</option><option value="off">Non</option></select></div>
-          <p class="mute sm" id="tanimh" hidden>Cet appareil demande moins d'animations : elles sont coupées. Choisis « Oui » pour les voir quand même.</p>
+          <p class="mute sm" id="tanimh" hidden>Cet appareil demande moins d'animations : en Auto, seulement des fondus doux. Choisis « Oui » pour voir les mouvements à ressort.</p>
+          <label class="row sw"><span>Sons de l'interface</span><input type="checkbox" id="tuis"></label>
+          <label class="row" for="tuiv"><span>Volume des sons</span><input type="range" id="tuiv" min="0.1" max="1" step="0.05" value="0.6"></label>
         </div>
       </div>
     </div>
@@ -255,5 +258,6 @@
 <script src="mix.js?v=20261202c"></script>
 <script src="sons.js?v=20261202c"></script>
 <script src="app.js?v=20261202c"></script>
+<script src="interface.js?v=20261202c"></script>
 </body>
 </html>
