@@ -692,7 +692,20 @@ class Analyseur:
                 _maj_journal(analyse_id, "erreur", time.time() - debut)
 
     @modal.method()
-    def tester_detail(self, audio: bytes, rendre_pistes=False):
+    def tester_detail(self, audio: bytes = None, rendre_pistes=False, titre=None):
+        """Essai sans rien écrire : un fichier du PC, ou un chant de la bibliothèque trouvé par son titre (lecture seule)."""
+        if titre:
+            import httpx
+
+            url, h = _sb()
+            r = httpx.get(f"{url}/rest/v1/chants", params={"select": "id,audio_path,detail->>title"}, headers=h, timeout=60)
+            r.raise_for_status()
+            vus = [c for c in r.json() if titre.lower() in (c.get("title") or "").lower() and c.get("audio_path")]
+            if len(vus) != 1:
+                raise ValueError(f"{len(vus)} chant(s) trouvé(s) pour « {titre} » : " + ", ".join(c.get("title") or "?" for c in vus))
+            a = httpx.get(f"{url}/storage/v1/object/audio/{vus[0]['audio_path']}", headers=h, timeout=120)
+            a.raise_for_status()
+            audio = a.content
         res = self._separer_detail(audio)
         res["tailles"] = {k: len(v) for k, v in res["pistes"].items()}
         if not rendre_pistes:
@@ -915,11 +928,13 @@ def main(fichier: str = "chant.mp3", langue: str = "", fois: int = 2, pistes: st
 
 # Piano et guitare sur un fichier du PC, sans toucher à la base (≈ 1 centime) :
 #   py -m modal run levilab_modal.py::essai_detail --fichier chant.mp3 --pistes dossier
+#   ou sur un chant de la bibliothèque (lecture seule) : ... ::essai_detail --titre "You Say" --pistes dossier
 @app.local_entrypoint()
-def essai_detail(fichier: str = "chant.mp3", pistes: str = ""):
-    data = pathlib.Path(fichier).read_bytes()
+def essai_detail(fichier: str = "chant.mp3", pistes: str = "", titre: str = ""):
+    data = None if titre else pathlib.Path(fichier).read_bytes()
     t0 = time.time()
-    r = Analyseur().tester_detail.remote(data, bool(pistes))
+    r = Analyseur().tester_detail.remote(data, bool(pistes), titre or None)
+    fichier = titre or fichier
     if pistes:
         pathlib.Path(pistes).mkdir(parents=True, exist_ok=True)
         for k, v in r["pistes"].items():
