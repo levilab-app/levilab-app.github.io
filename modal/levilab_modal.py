@@ -3,7 +3,7 @@
 #   Séparation des pistes (Demucs htdemucs) + temps (Beat This) + accords (lv-chordia) + paroles (Whisper turbo) sur carte graphique T4.
 #   Le site envoie seulement l'identifiant du chant ; ce service télécharge l'audio depuis Supabase,
 #   l'analyse, dépose les pistes « voix » et « musique » dans le stockage et écrit les paroles dans la base.
-#   À la demande (/separer) : piano et guitare séparés (Demucs htdemucs_6s), rangés dans ia.detail.
+#   À la demande (/separer) : piano et guitare séparés (BS-RoFormer SW, serveur à part), rangés dans ia.detail.
 #
 #   Mise en ligne (depuis le dossier qui contient ce fichier) :
 #       py -m modal deploy levilab_modal.py
@@ -24,10 +24,14 @@ import time
 import modal
 
 VERSION = "ia-1.4"
-# piano et guitare : htdemucs_6s, des mêmes auteurs et du même paquet que htdemucs (déjà utilisé).
-# BS-RoFormer SW, meilleur sur le papier, est écarté : origine floue et aucune licence déclarée (vérifié le 02/12/2026).
-DETAIL_VERSION = "detail-1.0"
-MODELE_DETAIL = "htdemucs_6s"
+# piano et guitare : BS-RoFormer SW (6 pistes, nettement meilleur que htdemucs_6s, jugé « synthétique » par Kensley).
+# Poids sans licence déclarée et d'origine floue : choix de Kensley le 02/12/2026 pour un usage personnel.
+# À remplacer si l'appli devient publique ou commerciale. Serveur à part : l'analyse IA n'en dépend pas.
+DETAIL_VERSION = "detail-2.0"
+MODELE_DETAIL = "bs-roformer-sw"
+# code MIT, version figée (lue le 02/12/2026) ; il vérifie l'empreinte sha256 des poids qu'il télécharge
+BSR = "bs-roformer-infer @ git+https://github.com/openmirlab/bs-roformer-infer.git@e3ad851fb24333ae36ae4bfd5ec327dbbf764bea"
+BSR_DIR = "/modeles/bsr"
 T4_PAR_SECONDE = 0.000164  # tarif Modal d'une T4, en dollars par seconde
 QUOTA_JOUR = int(os.environ.get("LEVILAB_QUOTA_JOUR", "30"))  # analyses par personne et par 24 h
 QUOTA_JOUR_ADMIN = 150
@@ -50,7 +54,6 @@ def _telecharger_modeles():
     from lv_chordia.chord_recognition import load_ensemble
 
     get_model("htdemucs")
-    get_model(MODELE_DETAIL)
     whisper.load_model("turbo", device="cpu", download_root="/modeles/whisper")
     load_model("final0", device="cpu")
     load_ensemble(False)
@@ -78,6 +81,19 @@ gpu_image = (
     .env({"TORCH_HOME": "/modeles/torch", "NUMBA_CACHE_DIR": "/modeles/numba", "NUMBA_CPU_NAME": "generic"})
     .run_function(_telecharger_modeles)
     .add_local_python_source("grille")
+)
+
+def _telecharger_bsr():
+    from bs_roformer import DEFAULT_MODEL, ensure_model_assets
+
+    ensure_model_assets(DEFAULT_MODEL, models_dir=BSR_DIR)
+
+
+detail_image = (
+    modal.Image.debian_slim(python_version="3.11")
+    .apt_install("ffmpeg", "git")
+    .pip_install("torch==2.13.0", BSR, "httpx==0.27.2")
+    .run_function(_telecharger_bsr)
 )
 
 web_image = modal.Image.debian_slim(python_version="3.11").pip_install("fastapi[standard]==0.115.6", "httpx==0.27.2")
@@ -582,21 +598,90 @@ class Analyseur:
             finally:
                 _maj_journal(analyse_id, "erreur", time.time() - debut)
 
+    @modal.method()
+    def tester(self, audio: bytes, langue=None, rendre_pistes=False):
+        res = self._analyser(audio, langue)
+        res["tailles"] = {k: len(v) for k, v in res["pistes"].items()}
+        if not rendre_pistes:
+            res.pop("pistes")
+        res["chargement"] = self.chargement
+        return res
+
+    @modal.method()
+    def diagnostiquer(self, audio_path: str, langue=None):
+        """Pour comprendre des paroles manquantes : ce que Whisper entend et ce que les filtres écartent."""
+        import httpx
+        import numpy as np
+        import torch
+
+        url, h = _sb()
+        r = httpx.get(f"{url}/storage/v1/object/audio/{audio_path}", headers=h, timeout=120)
+        r.raise_for_status()
+        diag = {}
+        res = self._analyser(r.content, langue, diag=diag)
+        v16 = diag.pop("v16")
+        # comparaison : Whisper sur toute la piste voix, sans découpage ni filtres
+        torch.manual_seed(0)
+        brut = self.whisper.transcribe(v16, language=res["langue"], task="transcribe", temperature=0.0,
+                                       condition_on_previous_text=False, fp16=True, verbose=None)
+        diag["sans_filtre"] = [{"s": round(s["start"], 1), "t": s["text"].strip()[:90], "logprob": round(s["avg_logprob"], 2),
+                                "no_speech": round(s["no_speech_prob"], 2)} for s in brut["segments"]]
+        # et sur le mélange d'origine (sans séparation) : la voix a-t-elle été perdue par Demucs ?
+        import subprocess
+
+        with open("/tmp/diag_entree", "wb") as f:
+            f.write(r.content)
+        m16 = np.frombuffer(subprocess.run(["ffmpeg", "-v", "error", "-i", "/tmp/diag_entree", "-f", "f32le", "-ac", "1", "-ar", "16000", "-"],
+                                           capture_output=True, check=True).stdout, dtype=np.float32).copy()
+        torch.manual_seed(0)
+        melange = self.whisper.transcribe(m16, language=res["langue"], task="transcribe", temperature=0.0,
+                                          condition_on_previous_text=False, fp16=True, verbose=None)
+        diag["melange"] = [{"s": round(s["start"], 1), "t": s["text"].strip()[:90], "logprob": round(s["avg_logprob"], 2)} for s in melange["segments"]]
+        rms = np.sqrt(np.convolve(v16 ** 2, np.ones(16000) / 16000, mode="valid")[::16000] + 1e-12)
+        diag["voix_rms_par_seconde"] = [round(float(x), 4) for x in rms]
+        diag["langue"], diag["lignes"] = res["langue"], res["lignes"]
+        import json
+
+        return json.dumps(diag, ensure_ascii=False, default=float)  # texte : le PC n'a pas besoin de numpy pour le lire
+
+
+# ---------------------------------------------------------------------------
+#  La porte d'entrée appelée par le site (petit serveur sans carte graphique)
+# ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+#  Piano et guitare, à la demande : serveur à part (son propre modèle, sa propre installation)
+# ---------------------------------------------------------------------------
+@app.cls(image=detail_image, gpu="T4", secrets=[secret], timeout=900, scaledown_window=60, max_containers=2)
+class Separateur:
+    @modal.enter()
+    def charger(self):
+        import torch
+        import yaml
+        from bs_roformer import DEFAULT_MODEL, ensure_model_assets, get_model_from_config
+        from bs_roformer.inference import SafeLoaderWithTuple
+        from bs_roformer.utils import load_checkpoint_state
+        from ml_collections import ConfigDict
+
+        t0 = time.time()
+        ckpt, cfg = ensure_model_assets(DEFAULT_MODEL, models_dir=BSR_DIR, download_missing=False)
+        with open(cfg) as f:
+            self.config = ConfigDict(yaml.load(f, Loader=SafeLoaderWithTuple))
+        modele = get_model_from_config("bs_roformer", self.config)
+        modele.load_state_dict(load_checkpoint_state(ckpt, map_location="cpu"))  # torch.load sûr (poids seulement)
+        self.modele = modele.cuda().eval()
+        torch.backends.cudnn.benchmark = True
+        self.chargement = time.time() - t0
+
     # ---------------- piano et guitare, à la demande ----------------
     def _separer_detail(self, audio: bytes):
-        import random
         import subprocess
         from concurrent.futures import ThreadPoolExecutor
 
         import numpy as np
         import torch
-        from demucs.apply import apply_model
-        from demucs.pretrained import get_model
+        from bs_roformer.utils import demix_track
 
         t, t0 = {}, time.time()
-        if getattr(self, "d6", None) is None:  # chargé à la première demande seulement : l'analyse normale n'attend pas
-            self.d6 = get_model(MODELE_DETAIL).cuda().eval()
-            t["chargement"] = time.time() - t0
         with open("/tmp/entree_detail", "wb") as f:
             f.write(audio)
         brut = subprocess.run(
@@ -612,17 +697,12 @@ class Analyseur:
 
         t1 = time.time()
         ref = wav.mean(0)
-        moy, ecart = ref.mean(), ref.std() + 1e-8
-        random.seed(0)  # même découpage à chaque fois : même résultat pour le même chant
-        with torch.no_grad():
-            out = apply_model(self.d6, ((wav - moy) / ecart)[None].cuda(), device="cuda", split=True, overlap=0.25, progress=False)[0]
-        out = (out * ecart + moy).cpu()
+        out, _ = demix_track(self.config, self.modele, wav, "cuda")  # morceaux de 13 s, chevauchés, sans hasard
         torch.cuda.synchronize()
-        noms = list(self.d6.sources)  # drums, bass, other, vocals, guitar, piano
         t["separation"] = time.time() - t1
 
         t1 = time.time()
-        mono = {n: out[i].mean(0).numpy().astype(np.float32) for i, n in enumerate(noms)}
+        mono = {n: np.ascontiguousarray(out[n].mean(0), dtype=np.float32) for n in ("piano", "guitar", "other")}
         rms = lambda x: float(np.sqrt(np.mean(x.astype(np.float64) ** 2)) + 1e-12)
         ref_rms = rms(ref.numpy())
         # part de chaque instrument dans le chant : sert au site à dire « peu ou pas de piano entendu »
@@ -708,60 +788,12 @@ class Analyseur:
             audio = a.content
         res = self._separer_detail(audio)
         res["tailles"] = {k: len(v) for k, v in res["pistes"].items()}
-        if not rendre_pistes:
-            res.pop("pistes")
-        return res
-
-    @modal.method()
-    def tester(self, audio: bytes, langue=None, rendre_pistes=False):
-        res = self._analyser(audio, langue)
-        res["tailles"] = {k: len(v) for k, v in res["pistes"].items()}
-        if not rendre_pistes:
-            res.pop("pistes")
         res["chargement"] = self.chargement
+        if not rendre_pistes:
+            res.pop("pistes")
         return res
 
-    @modal.method()
-    def diagnostiquer(self, audio_path: str, langue=None):
-        """Pour comprendre des paroles manquantes : ce que Whisper entend et ce que les filtres écartent."""
-        import httpx
-        import numpy as np
-        import torch
 
-        url, h = _sb()
-        r = httpx.get(f"{url}/storage/v1/object/audio/{audio_path}", headers=h, timeout=120)
-        r.raise_for_status()
-        diag = {}
-        res = self._analyser(r.content, langue, diag=diag)
-        v16 = diag.pop("v16")
-        # comparaison : Whisper sur toute la piste voix, sans découpage ni filtres
-        torch.manual_seed(0)
-        brut = self.whisper.transcribe(v16, language=res["langue"], task="transcribe", temperature=0.0,
-                                       condition_on_previous_text=False, fp16=True, verbose=None)
-        diag["sans_filtre"] = [{"s": round(s["start"], 1), "t": s["text"].strip()[:90], "logprob": round(s["avg_logprob"], 2),
-                                "no_speech": round(s["no_speech_prob"], 2)} for s in brut["segments"]]
-        # et sur le mélange d'origine (sans séparation) : la voix a-t-elle été perdue par Demucs ?
-        import subprocess
-
-        with open("/tmp/diag_entree", "wb") as f:
-            f.write(r.content)
-        m16 = np.frombuffer(subprocess.run(["ffmpeg", "-v", "error", "-i", "/tmp/diag_entree", "-f", "f32le", "-ac", "1", "-ar", "16000", "-"],
-                                           capture_output=True, check=True).stdout, dtype=np.float32).copy()
-        torch.manual_seed(0)
-        melange = self.whisper.transcribe(m16, language=res["langue"], task="transcribe", temperature=0.0,
-                                          condition_on_previous_text=False, fp16=True, verbose=None)
-        diag["melange"] = [{"s": round(s["start"], 1), "t": s["text"].strip()[:90], "logprob": round(s["avg_logprob"], 2)} for s in melange["segments"]]
-        rms = np.sqrt(np.convolve(v16 ** 2, np.ones(16000) / 16000, mode="valid")[::16000] + 1e-12)
-        diag["voix_rms_par_seconde"] = [round(float(x), 4) for x in rms]
-        diag["langue"], diag["lignes"] = res["langue"], res["lignes"]
-        import json
-
-        return json.dumps(diag, ensure_ascii=False, default=float)  # texte : le PC n'a pas besoin de numpy pour le lire
-
-
-# ---------------------------------------------------------------------------
-#  La porte d'entrée appelée par le site (petit serveur sans carte graphique)
-# ---------------------------------------------------------------------------
 @app.function(image=web_image, secrets=[secret], max_containers=1)
 @modal.concurrent(max_inputs=20)
 @modal.asgi_app()
@@ -890,7 +922,7 @@ def api():
             ia = dict(ia)
             ia["detail"] = {"etat": "en_attente", "version": DETAIL_VERSION, "debut": int(time.time() * 1000)}
         _maj_ia(d.chant, ia)
-        Analyseur().separer.spawn(d.chant, chant["owner"], chant["audio_path"], analyse_id)
+        Separateur().separer.spawn(d.chant, chant["owner"], chant["audio_path"], analyse_id)
         return {"ok": True}
 
     return web
@@ -933,13 +965,14 @@ def main(fichier: str = "chant.mp3", langue: str = "", fois: int = 2, pistes: st
 def essai_detail(fichier: str = "chant.mp3", pistes: str = "", titre: str = ""):
     data = None if titre else pathlib.Path(fichier).read_bytes()
     t0 = time.time()
-    r = Analyseur().tester_detail.remote(data, bool(pistes), titre or None)
+    r = Separateur().tester_detail.remote(data, bool(pistes), titre or None)
     fichier = titre or fichier
     if pistes:
         pathlib.Path(pistes).mkdir(parents=True, exist_ok=True)
         for k, v in r["pistes"].items():
             (pathlib.Path(pistes) / f"{k}.m4a").write_bytes(v)
     print(f"Chant : {fichier} · {r['duree']:.0f} s")
+    print(f"  chargement du modèle (au démarrage du serveur) : {r['chargement']:.1f} s")
     for k, v in r["t"].items():
         print(f"  {k:12s} {v:6.1f} s")
     print(f"  attente vue du PC : {time.time() - t0:.1f} s · coût ≈ {r['t']['total'] * T4_PAR_SECONDE * 100:.2f} centime(s) (hors démarrage)")
