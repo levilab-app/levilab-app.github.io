@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wdth,wght@75..100,400..700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=20261201c">
+<link rel="stylesheet" href="app.css?v=20261202a">
 </head>
 <body>
 <header class="top">
@@ -102,7 +102,7 @@
       <button type="button" role="tab" data-tab="grid" aria-selected="true">Grille</button>
       <button type="button" role="tab" data-tab="lyr" aria-selected="false">Paroles</button>
       <button type="button" role="tab" data-tab="inst" aria-selected="false">Instrument</button>
-      <button type="button" role="tab" data-tab="mix" aria-selected="false">Pistes</button>
+      <button type="button" role="tab" data-tab="mix" aria-selected="false">Pistes</button><i class="stind" id="stind" aria-hidden="true"></i>
     </div>
 
     <div class="panes" id="panes">
@@ -117,9 +117,13 @@
           <span class="sp"></span>
           <div class="seg" id="tview" role="group" aria-label="Vue"><button type="button" data-v="grid">Mesures</button><button type="button" data-v="tl">Onde</button></div>
         </div>
+        <div class="struct" id="struct" hidden>
+          <div class="strow"><div class="stl" id="stl" role="group" aria-label="Structure du chant"></div><button type="button" class="ic ghost" id="stedit" aria-label="Modifier la structure" title="Modifier la structure"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13.500 6.500l4 4"/></svg></button></div>
+          <div class="stpan" id="stpan" hidden></div>
+        </div>
         <div class="tools" id="tools" hidden></div>
         <div class="tlw"><canvas id="tl" tabindex="0" aria-label="Forme d'onde, mesures et accords. Espace pour lire, flèches pour changer de mesure."></canvas></div>
-        <div class="tlh"><span>Glisse sur la forme d'onde pour créer une boucle.</span><span class="kbhint">Espace : lecture · ← → : mesures · L : boucle · Ctrl+Z : annuler</span><span class="tg"><button type="button" class="ic sm" id="tzo" aria-label="Dézoomer">−</button>Zoom<button type="button" class="ic sm" id="tzi" aria-label="Zoomer">+</button></span></div>
+        <div class="tlh"><span>Glisse pour te déplacer, pince pour zoomer. Boucle : le bouton du lecteur, puis ses deux poignées.</span><span class="kbhint">Espace : lecture · ← → : mesures · L : boucle · Ctrl+Z : annuler</span><span class="tg"><button type="button" class="ic sm" id="tzo" aria-label="Dézoomer">−</button>Zoom<button type="button" class="ic sm" id="tzi" aria-label="Zoomer">+</button></span></div>
         <div class="gridv" id="gridv" hidden></div>
       </div>
 
@@ -156,6 +160,7 @@
       </div>
 
       <div class="pane p-mix">
+        <div class="iabar" id="mixbox" hidden></div>
         <div class="iabar" id="sia" hidden></div>
         <div class="block">
           <h3>Affichage des accords</h3>
@@ -164,6 +169,8 @@
           <label class="row sw"><span>Transposer aussi l'audio</span><input type="checkbox" id="taudio"></label>
           <label class="row sw"><span>Une couleur par degré</span><input type="checkbox" id="tdcol"></label>
           <label class="row sw"><span>Simplifier les accords</span><input type="checkbox" id="tsimp"></label>
+          <div class="row"><span>Animations</span><div class="seg" id="tanim" role="group" aria-label="Animations"><button type="button" data-v2="auto">Auto</button><button type="button" data-v2="on">Oui</button><button type="button" data-v2="off">Non</button></div></div>
+          <p class="mute sm" id="tanimh" hidden>Cet appareil demande moins d'animations : elles sont coupées. Choisis « Oui » pour les voir quand même.</p>
         </div>
       </div>
     </div>
@@ -172,8 +179,10 @@
     <div class="aside" id="aside"></div>
     <div class="scrim" id="scrim" hidden></div>
 
+    <div class="count" id="count" hidden aria-live="assertive"></div>
     <div class="transport">
-      <input type="range" class="seek" id="tseek" min="0" max="1000" value="0" step="1" aria-label="Position dans le chant">
+      <i class="bflash" id="bflash" aria-hidden="true"></i>
+      <div class="mini" id="mini"><output class="mbub" id="mbub" hidden></output><canvas id="minic" aria-hidden="true"></canvas><input type="range" class="seek" id="tseek" min="0" max="1000" value="0" step="1" aria-label="Position dans le chant"></div>
       <div class="tp">
         <span class="time" id="ttime">0:00 / 0:00</span>
         <div class="tp-c">
@@ -181,16 +190,39 @@
           <button type="button" class="play" id="tplay" aria-label="Lecture"><svg viewBox="0 0 24 24" id="tplayi"><path d="M7 4l13 8-13 8z" fill="currentColor"/></svg></button>
           <button type="button" class="ic ghost" id="tnext" aria-label="Mesure suivante"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l11-7z" fill="currentColor"/></svg></button>
         </div>
-        <button type="button" class="ic ghost" id="bmore" aria-label="Réglages de lecture" aria-expanded="false"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h9M17 8h3M4 16h3M11 16h9"/><circle cx="15" cy="8" r="2"/><circle cx="9" cy="16" r="2"/></svg></button>
+        <div class="tp-r"><button type="button" class="spd" id="tspd" hidden aria-label="Revenir à la vitesse normale"></button><button type="button" class="ic ghost" id="bloop" aria-pressed="false" aria-label="Boucle" title="Boucler la section ou la mesure en cours"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12V9a3 3 0 0 1 3-3h12l-3-3M20 12v3a3 3 0 0 1-3 3H5l3 3"/></svg></button>
+        <button type="button" class="ic ghost" id="bmore" aria-label="Réglages de lecture" aria-expanded="false" aria-controls="tpmore"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h9M17 8h3M4 16h3M11 16h9"/><circle cx="15" cy="8" r="2"/><circle cx="9" cy="16" r="2"/></svg></button></div>
       </div>
       <div class="tp-more" id="tpmore" role="group" aria-label="Réglages de lecture">
         <div class="tp-more-hd"><h3>Lecture</h3><button type="button" class="ic ghost" id="bmorex" aria-label="Fermer">×</button></div>
-        <label class="row" for="tspeed"><span>Vitesse</span><select id="tspeed"><option value="0.5">50 %</option><option value="0.6">60 %</option><option value="0.7">70 %</option><option value="0.75">75 %</option><option value="0.8">80 %</option><option value="0.9">90 %</option><option value="1" selected>100 %</option><option value="1.1">110 %</option><option value="1.25">125 %</option></select></label>
-        <label class="row sw"><span>Métronome</span><input type="checkbox" id="tmet"></label>
-        <label class="row sw"><span>Jouer les accords</span><input type="checkbox" id="tsyn"></label>
+        <label class="row" for="tspeed"><span>Vitesse</span><input type="range" id="tspeed" min="0.4" max="1.3" step="0.05" value="1"><b class="val" id="tspv">100 %</b></label>
+        <label class="row" for="tvol"><span>Volume de la musique</span><input type="range" id="tvol" min="0" max="1" step="0.05" value="0.9"></label>
         <label class="row sw"><span>Boucle</span><input type="checkbox" id="tloop"></label>
         <div class="row"><span>Boucler la mesure en cours</span><button type="button" class="btn sm" id="tloopbar">Boucler</button></div>
-        <label class="row" for="tvol"><span>Volume</span><input type="range" id="tvol" min="0" max="1" step="0.05" value="0.9"></label>
+        <label class="row sw"><span>Jouer les accords</span><input type="checkbox" id="tsyn"></label>
+        <div class="subset" id="synbox" hidden>
+          <div class="row"><label class="tgl"><input type="checkbox" id="jpiano"><span>Piano</span></label><input type="range" id="vpiano" min="0" max="1" step="0.05" aria-label="Volume du piano"></div>
+          <div class="row"><label class="tgl"><input type="checkbox" id="jbasse"><span>Basse</span></label><input type="range" id="vbasse" min="0" max="1" step="0.05" aria-label="Volume de la basse"></div>
+          <div class="row"><label class="tgl"><input type="checkbox" id="jguitare"><span>Guitare</span></label><input type="range" id="vguitare" min="0" max="1" step="0.05" aria-label="Volume de la guitare"></div>
+          <div class="row col"><span>Style de jeu</span><div class="seg wide" id="tsty" role="group" aria-label="Style de jeu"><button type="button" data-v2="plaque">Plaqué</button><button type="button" data-v2="arpege">Arpège</button><button type="button" data-v2="rythme">Rythme</button></div></div>
+        </div>
+        <label class="row sw"><span>Métronome</span><input type="checkbox" id="tmet"></label>
+        <div class="subset" id="metbox" hidden>
+          <label class="row" for="tmetv"><span>Volume</span><input type="range" id="tmetv" min="0" max="1" step="0.05" value="0.7"></label>
+          <div class="row col"><span>Son</span><div class="seg wide" id="tmets" role="group" aria-label="Son du métronome"><button type="button" data-v2="clic">Clic</button><button type="button" data-v2="bois">Bois</button><button type="button" data-v2="charley">Charley</button><button type="button" data-v2="cloche">Cloche</button></div></div>
+          <div class="row col"><span>Subdivisions</span><div class="seg wide" id="tmetb" role="group" aria-label="Subdivisions"><button type="button" data-v2="1">Noires</button><button type="button" data-v2="2">Croches</button><button type="button" data-v2="3">Triolets</button><button type="button" data-v2="4">Doubles</button></div></div>
+          <label class="row sw"><span>Accent sur le premier temps</span><input type="checkbox" id="tmeta"></label>
+          <label class="row sw"><span>Métronome seul (musique coupée)</span><input type="checkbox" id="tmetseul"></label>
+        </div>
+        <label class="row sw"><span>Repère lumineux sur les temps</span><input type="checkbox" id="tmetf"></label>
+        <div class="row"><span>Décompte</span><div class="seg" id="tcount" role="group" aria-label="Décompte avant la lecture"><button type="button" data-v2="0">Non</button><button type="button" data-v2="1">1 mesure</button><button type="button" data-v2="2">2 mesures</button></div></div>
+        <label class="row sw"><span>Entraînement : accélérer petit à petit</span><input type="checkbox" id="ttr"></label>
+        <div class="subset" id="trbox" hidden>
+          <label class="row" for="ttra"><span>Départ</span><input type="range" id="ttra" min="0.4" max="1.2" step="0.05"><b class="val" id="ttrav"></b></label>
+          <label class="row" for="ttrz"><span>Objectif</span><input type="range" id="ttrz" min="0.5" max="1.3" step="0.05"><b class="val" id="ttrzv"></b></label>
+          <div class="row"><span>Palier</span><div class="seg" id="ttrs" role="group" aria-label="Palier"><button type="button" data-v2="0.02">+2 %</button><button type="button" data-v2="0.05">+5 %</button><button type="button" data-v2="0.1">+10 %</button></div></div>
+          <div class="row"><span>Tous les</span><div class="seg" id="ttrn" role="group" aria-label="Nombre de répétitions par palier"><button type="button" data-v2="1">1 tour</button><button type="button" data-v2="2">2 tours</button><button type="button" data-v2="4">4 tours</button></div></div>
+        </div>
       </div>
     </div>
   </div>
@@ -215,10 +247,12 @@
 <div class="loading" id="loading" hidden><div class="spin" aria-hidden="true"></div><span id="loadmsg">Chargement…</span></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script src="vendor/supabase.js"></script>
-<script src="config.js?v=20261201c"></script>
-<script src="cloud.js?v=20261201c"></script>
-<script src="worker.js?v=20261201c"></script>
-<script src="score.js?v=20261201c"></script>
-<script src="app.js?v=20261201c"></script>
+<script src="config.js?v=20261202a"></script>
+<script src="cloud.js?v=20261202a"></script>
+<script src="worker.js?v=20261202a"></script>
+<script src="score.js?v=20261202a"></script>
+<script src="mix.js?v=20261202a"></script>
+<script src="sons.js?v=20261202a"></script>
+<script src="app.js?v=20261202a"></script>
 </body>
 </html>
