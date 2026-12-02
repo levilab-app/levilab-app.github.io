@@ -2955,22 +2955,77 @@ function lrcLines(P, off) {
   return out;
 }
 const plainLines = s => String(s || '').split(/\r?\n/).map(t => t.replace(/\s+/g, ' ').trim()).reduce((o, t) => { if (t || (o.length && o[o.length - 1].t)) o.push({ t: t.slice(0, 160), b: null }); return o; }, []).slice(0, 400);
-function applyNetLyrics(it, auto) {
-  const P = lrcParse(it.syncedLyrics), off = P.length ? lrcOffset(P) : 0;
-  const lines = P.length ? lrcLines(P, off) : plainLines(it.plainLyrics);
+/* Texte d'internet posé sur le calage de l'IA : quand la version trouvée n'a pas la même durée (remix, live)
+   ou n'est pas synchronisée. Chaque ligne entendue par l'IA reçoit le texte exact de 1 à 3 lignes consécutives
+   qui lui ressemblent (lettres communes, ≥ 0,6 : mesuré sur « Mèsi bokou », 80 % des lignes reconnues, toutes justes) ;
+   les autres gardent le texte de l'IA. */
+const lrcNz = t => norm(t).split(/[^a-z0-9']+/).filter(Boolean).join(' ');
+const lrcTri = s => { const m = new Map(), t = ` ${s} `; for (let i = 0; i + 3 <= t.length; i++) { const k = t.substr(i, 3); m.set(k, (m.get(k) || 0) + 1); } return m; };
+const lrcDice = (A, B, na, nb) => { let x = 0; for (const [k, v] of A) { const w = B.get(k); if (w) x += Math.min(v, w); } return 2 * x / Math.max(1, na + nb); };
+function lrcRatio(a, b) { // 2 × (plus longue sous-suite commune) / longueurs
+  if (!a || !b) return 0;
+  let prev = new Uint16Array(b.length + 1), cur = new Uint16Array(b.length + 1);
+  for (let i = 0; i < a.length; i++) {
+    const ca = a.charCodeAt(i); cur[0] = 0;
+    for (let j = 0; j < b.length; j++) cur[j + 1] = ca === b.charCodeAt(j) ? prev[j] + 1 : Math.max(prev[j + 1], cur[j]);
+    const x = prev; prev = cur; cur = x;
+  }
+  return 2 * prev[b.length] / (a.length + b.length);
+}
+function textOntoIA(ref) {
+  const P = (W.ia && Array.isArray(W.ia.paroles) ? W.ia.paroles : []).filter(p => p && typeof p.t === 'string' && p.t.trim() && isFinite(+p.s));
+  const R = ref.map(t => String(t || '').replace(/\s+/g, ' ').trim()).filter(Boolean);
+  if (!P.length || !R.length) return null;
+  const win = [];
+  for (let k = 1; k <= 3; k++) for (let i = 0; i + k <= R.length; i++) { const w = lrcNz(R.slice(i, i + k).join(' ')); win.push({ i, k, w, g: lrcTri(w) }); }
+  const out = []; let prevE = null, hit = 0;
+  for (const p of P) {
+    const s = +p.s, e = isFinite(+p.e) ? Math.max(s, +p.e) : s, h = lrcNz(p.t), gh = lrcTri(h);
+    let best = 0, bw = null;
+    for (const [, f] of win.map(f => [lrcDice(gh, f.g, h.length, f.w.length), f]).sort((a, b) => b[0] - a[0]).slice(0, 8)) { const r = lrcRatio(h, f.w); if (r > best) { best = r; bw = f; } }
+    if (prevE != null && s - prevE > 2.5 && out.length && out[out.length - 1].t) out.push({ t: '', b: null });
+    if (best >= 0.6) {
+      hit++;
+      const parts = R.slice(bw.i, bw.i + bw.k), tot = parts.reduce((a, t) => a + t.length, 0) || 1; let acc = 0;
+      for (const t of parts) {
+        const b = nearestBeat(s + (e - s) * acc / tot), last = out[out.length - 1]; acc += t.length;
+        if (last && last.t === t.slice(0, 160) && last.b != null && b - last.b <= 2 * W.bpb) continue; // même ligne entendue deux fois de suite
+        out.push({ t: t.slice(0, 160), b, a: 1 });
+      }
+    } else out.push({ t: p.t.trim().replace(/\s+/g, ' ').slice(0, 160), b: nearestBeat(s), a: 1 });
+    prevE = e;
+    if (out.length >= 400) break;
+  }
+  return { lines: out, hit, n: P.length };
+}
+const lrcRef = it => (it.syncedLyrics ? lrcParse(it.syncedLyrics).map(p => p.t) : String(it.plainLyrics || '').split(/\r?\n/)).filter(t => t && t.trim());
+// mode : 'sync' (lignes et temps d'internet), 'ia' (texte d'internet sur le calage de l'IA), 'plain' (texte seul)
+function netMode(it) {
+  const sameDur = it.duration && Math.abs(it.duration - durOf()) <= 3;
+  return it.syncedLyrics && sameDur ? 'sync' : iaLines(W).length ? 'ia' : it.syncedLyrics ? 'sync' : 'plain';
+}
+function applyNetLyrics(it, auto, mode) {
+  mode = mode || netMode(it);
+  let lines, r = { mode };
+  if (mode === 'ia') {
+    const x = textOntoIA(lrcRef(it));
+    if (!x || x.hit < Math.max(2, x.n * 0.3)) return auto ? null : applyNetLyrics(it, false, it.syncedLyrics ? 'sync' : 'plain'); // trop peu de lignes reconnues : autre chanson ?
+    lines = x.lines; r.hit = x.hit; r.n = x.n;
+  } else if (mode === 'sync') { const P = lrcParse(it.syncedLyrics); r.off = lrcOffset(P); lines = lrcLines(P, r.off); }
+  else lines = plainLines(it.plainLyrics);
   if (!lines.some(l => l.t)) return null;
   if (!auto) pushUndo();
   W.lyrics = { lines }; LY.ptr = 0; LY.sel = -1; LY.tap = false; NOW.li = -2;
   if (auto ? canOwn() : canWrite()) W.dirty = true;
-  renderHead(); renderGrid(); updateNow(true); TL.need = true; if (!$('#lyr').hidden) { if (LY.mode === 'text') LY.mode = P.length ? 'read' : 'fix'; renderLyrPanel(); }
-  return { synced: !!P.length, off, lines };
+  renderHead(); renderGrid(); updateNow(true); TL.need = true; if (!$('#lyr').hidden) { if (LY.mode === 'text') LY.mode = mode === 'plain' ? 'fix' : 'read'; renderLyrPanel(); }
+  r.lines = lines; return r;
 }
 const lrcDelta = it => { const x = (it.duration || 0) - durOf(); return !it.duration ? '' : Math.abs(x) <= 2 ? 'même durée' : `${x > 0 ? '+' : '−'}${fmt(Math.abs(x))}`; };
 function pickLyrics(list) {
   return new Promise(res => {
     const s = $('#sheet');
     s.innerHTML = `<div class="box" role="dialog" aria-modal="true" aria-labelledby="lrch"><h2 id="lrch">Paroles trouvées</h2>
-      <p class="mute sm" style="margin-top:6px">Choisis la version qui correspond à ton audio : de préférence synchronisée et de même durée (${fmt(durOf())}).</p>
+      <p class="mute sm" style="margin-top:6px">Choisis la version qui correspond à ton audio : de préférence synchronisée et de même durée (${fmt(durOf())}). ${iaLines(W).length ? "Pour une autre version (remix, live), le texte est posé sur le calage de l'IA." : ''}</p>
       <ul class="lrcl">${list.map((x, i) => { const P = lrcParse(x.syncedLyrics), first = (P.find(p => p.t) || {}).t || String(x.plainLyrics || '').split(/\n/).find(t => t.trim()) || '';
         return `<li><button type="button" class="lrci" data-i="${i}"><span class="lrct"><b>${esc(x.trackName || '?')}</b><span>${esc(x.artistName || '')}${x.albumName ? ' · ' + esc(x.albumName) : ''}</span></span><span class="lrcm"><span class="sst ${x.syncedLyrics ? 'ok' : ''}">${x.syncedLyrics ? 'Synchronisées' : 'Texte seul'}</span>${x.duration ? `<span>${fmt(x.duration)} · ${esc(lrcDelta(x))}</span>` : ''}</span><span class="lrcp">${esc(first.slice(0, 90))}</span></button></li>`; }).join('')}</ul>
       <p class="mute sm" style="margin:10px 0 0">Source : LRCLIB, base libre de paroles.</p>
@@ -2990,7 +3045,9 @@ async function netLyrics() {
   const it = await pickLyrics(list); if (!it || W !== S) return;
   if (lyrLines().some(l => l.t) && !(await askConfirm("Remplacer les paroles actuelles (et leur calage) par celles d'internet ? Tu pourras annuler avec Ctrl+Z.", 'Remplacer'))) return;
   const r = applyNetLyrics(it, false); if (!r) { toast('Ces paroles sont vides.', 3000); return; }
-  toast(r.synced ? `Paroles reprises d'internet${r.off ? `, décalées de ${r.off > 0 ? '+' : '−'}${Math.abs(r.off).toFixed(1).replace('.', ',')} s pour suivre ton audio` : ''}. Vérifie le calage.` : 'Texte repris d\'internet, sans calage : dans « Corriger », touche « Plus », puis « Placer les lignes sans repère ».', 6000);
+  toast(r.mode === 'ia' ? `Texte d'internet posé sur le calage de l'IA : ${r.hit} ligne${r.hit > 1 ? 's' : ''} sur ${r.n} reconnue${r.hit > 1 ? 's' : ''}${r.hit < r.n ? ", les autres gardent le texte de l'IA" : ''}. Vérifie-les.`
+    : r.mode === 'sync' ? `Paroles reprises d'internet${r.off ? `, décalées de ${r.off > 0 ? '+' : '−'}${Math.abs(r.off).toFixed(1).replace('.', ',')} s pour suivre ton audio` : ''}. Vérifie le calage.`
+    : 'Texte repris d\'internet, sans calage : dans « Corriger », touche « Plus », puis « Placer les lignes sans repère ».', 7000);
 }
 document.addEventListener('click', e => { if (e.target.closest('[data-lynet]')) netLyrics(); });
 // après les paroles posées par l'IA : si internet a la même chanson (synchronisée, même durée à 3 s près), on la préfère
@@ -2998,10 +3055,20 @@ async function autoNetLyrics(S) {
   const mine = S.lyrics && S.lyrics.lines; if (!mine || !S.title) return;
   let list; try { list = await lrcSearch(S.title, S.artist); } catch (e) { return; }
   if (W !== S || !S.lyrics || S.lyrics.lines !== mine) return; // chant changé ou paroles déjà touchées
-  const d = durOf(), it = list.find(x => x.syncedLyrics && x.duration && Math.abs(x.duration - d) <= 3);
-  if (!it) return;
-  const r = applyNetLyrics(it, true); if (!r) return;
-  toast(`Paroles exactes trouvées sur internet (« ${it.trackName} », ${it.artistName}) : elles remplacent celles de l'IA. Pour revenir à l'IA : Paroles › Tout le texte › « Reprendre les paroles de l'IA ».`, 8000);
+  const d = durOf(), same = list.find(x => x.syncedLyrics && x.duration && Math.abs(x.duration - d) <= 3);
+  const back = " Pour revenir à l'IA : Paroles › Tout le texte › « Reprendre les paroles de l'IA ».";
+  if (same) {
+    if (applyNetLyrics(same, true, 'sync')) toast(`Paroles exactes trouvées sur internet (« ${same.trackName} », ${same.artistName}) : elles remplacent celles de l'IA.` + back, 8000);
+    return;
+  }
+  // autre version (remix, live) : on corrige le texte de l'IA seulement si la plupart de ses lignes sont reconnues
+  for (const it of list.slice(0, 3)) {
+    const x = textOntoIA(lrcRef(it));
+    if (!x || x.n < 5 || x.hit < 0.5 * x.n) continue;
+    const r = applyNetLyrics(it, true, 'ia');
+    if (r) toast(`Paroles de l'IA corrigées avec le texte d'internet (« ${it.trackName} », ${it.artistName}) : ${r.hit} ligne${r.hit > 1 ? 's' : ''} sur ${r.n}.` + back, 8000);
+    return;
+  }
 }
 const isAudioFile = f => /^audio\//.test(f.type) || /\.(mp3|m4a|wav|ogg|oga|flac|aac)$/i.test(f.name);
 function makeSong(file, res, dur, peaks) {
