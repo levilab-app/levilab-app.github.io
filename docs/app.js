@@ -44,7 +44,7 @@ const PEAKRATE = 100;
 // même numéro de version que dans index.html, sinon le navigateur peut garder un ancien moteur
 const WORKERJS = (() => { const t = document.querySelector('script[src^="worker.js"]'); return t ? t.getAttribute('src') : 'worker.js'; })();
 
-const PF = { view:'grid', nota:'fr', zoom:90, speed:1, met:false, syn:false, simp:false, inst:'piano', oct:false, vol:0.9, dock:true, lab:'note', dcol:true, abc:'fr', metv:0.7, mets:'clic', meta:true, metb:1, metf:true, metseul:false, count:0, tr:false, tra:0.6, trz:1, trs:0.05, trn:2, jp:true, jb:true, jg:false, vp:0.7, vb:0.75, vg:0.7, sty:'plaque', anim:'auto' };
+const PF = { view:'grid', nota:'fr', zoom:90, speed:1, met:false, syn:false, simp:false, inst:'piano', oct:false, vol:0.9, dock:true, lab:'note', dcol:true, abc:'fr', metv:0.7, mets:'clic', meta:true, metb:1, metf:true, metseul:false, count:0, tr:false, tra:0.6, trz:1, trs:0.05, trn:2, jp:true, jb:true, jg:false, vp:0.7, vb:0.75, vg:0.7, sty:'plaque', real:true, anim:'auto' };
 try { const l = JSON.parse(localStorage.getItem('levilab-prefs') || '{}'); if (l && typeof l === 'object') Object.keys(PF).forEach(k => { if (typeof l[k] === typeof PF[k]) PF[k] = l[k]; }); } catch (e) {}
 if (!['fr','en','deg'].includes(PF.nota)) PF.nota = 'fr';
 PF.abc = PF.nota === 'deg' ? (PF.abc === 'en' ? 'en' : 'fr') : PF.nota;
@@ -162,7 +162,7 @@ function ac() {
     const comp = actx.createDynamicsCompressor();
     master = actx.createGain(); master.gain.value = 0.5;
     master.connect(comp); comp.connect(actx.destination);
-    LVSon.init(actx); LVSon.metVol(PF.metv); [['piano', 'vp'], ['basse', 'vb'], ['guitare', 'vg']].forEach(([i, v]) => LVSon.vol(i, PF[v]));
+    LVSon.init(actx); LVSon.real(PF.real); LVSon.metVol(PF.metv); [['piano', 'vp'], ['basse', 'vb'], ['guitare', 'vg']].forEach(([i, v]) => LVSon.vol(i, PF[v]));
   }
   if (actx.state === 'suspended') actx.resume().catch(() => {});
   return actx;
@@ -2189,7 +2189,7 @@ $('#tsyn').addEventListener('change', e => { PF.syn = e.target.checked; if (PF.s
 function syncSyn() {
   $('#synbox').hidden = !PF.syn; $('#tsyn').checked = PF.syn;
   [['piano', 'jp', 'vp'], ['basse', 'jb', 'vb'], ['guitare', 'jg', 'vg']].forEach(([i, j, v]) => { $('#j' + i).checked = PF[j]; $('#v' + i).value = PF[v]; $('#v' + i).disabled = !PF[j]; LVSon.vol(i, PF[v]); });
-  $('#tsty').value = PF.sty;
+  $('#tsty').value = PF.sty; $('#tsnd').value = PF.real ? '1' : '0'; $('#sndcred').hidden = !PF.real;
 }
 const hearNow = () => { if (!W || !audio.paused) return; const ci = cAtBeat(bIdx(cur())), c = ci >= 0 && W.chords[ci].q !== 'N' ? W.chords[ci] : W.chords.find(x => x.q !== 'N'); if (c) { LVSon.hush(); hearChord(c); } };
 [['piano', 'jp', 'vp'], ['basse', 'jb', 'vb'], ['guitare', 'jg', 'vg']].forEach(([i, j, v]) => {
@@ -2198,6 +2198,7 @@ const hearNow = () => { if (!W || !audio.paused) return; const ci = cAtBeat(bIdx
   $('#v' + i).addEventListener('change', hearNow);
 });
 $('#tsty').addEventListener('change', e => { PF.sty = e.target.value; savePF(); syncSyn(); schReset(audio.currentTime || 0); });
+$('#tsnd').addEventListener('change', e => { PF.real = e.target.value === '1'; LVSon.real(PF.real); savePF(); syncSyn(); ac(); warmNotes(); if (audio.paused) hearNow(); else schReset(audio.currentTime || 0); });
 $('#tdcol').addEventListener('change', e => { PF.dcol = e.target.checked; savePF(); refreshAll(); });
 $('#bdeg').addEventListener('click', () => setNota(PF.nota === 'deg' ? PF.abc : 'deg'));
 function setNota(n) { PF.nota = n; if (n !== 'deg') PF.abc = n; savePF(); syncControls(); refreshAll(); }
