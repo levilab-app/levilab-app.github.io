@@ -441,3 +441,11 @@ input[type=range]:disabled{opacity:.4;cursor:default}
 /* texte sélectionné et barres de défilement aux couleurs de l'appli */
 ::selection{background:color-mix(in srgb,var(--acc) 32%,transparent)}
 *{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--ink) 22%,transparent) transparent}
+/* ---------- paroles d'internet : liste des versions trouvées ---------- */
+.lrcl{list-style:none;margin:14px 0 0;padding:0;display:grid;gap:8px;max-height:min(52vh,460px);overflow:auto}
+.lrci{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;width:100%;padding:12px 14px;border:0;border-radius:16px;text-align:left;cursor:pointer;color:var(--ink);background:color-mix(in srgb,var(--ink) 5%,transparent);box-shadow:inset 0 0 0 .5px var(--line);transition:transform var(--ts) var(--spring-pop),background-color .2s}
+.lrci:hover{background:color-mix(in srgb,var(--acc) 10%,transparent)}
+.lrci:active{transform:scale(.97)}
+.lrct{display:flex;flex-direction:column;min-width:0}.lrct b{font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lrct span{font-size:14px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lrcm{display:flex;flex-direction:column;align-items:flex-end;gap:4px;font-size:13px;color:var(--mute);white-space:nowrap}
+.lrcp{grid-column:1/-1;font-size:14px;color:var(--mute);font-style:italic;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
