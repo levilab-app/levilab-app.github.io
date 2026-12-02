@@ -2475,7 +2475,7 @@ async function setWorking(song, blob) {
   UNDO = []; REDO = []; PEND = null; SECM = null; TL.sel = -1; TL.view = 0; TL.ez = null; TL.over = TL.ov = 0; TL.hold = false; SCR.on = false; SCR.mode = ''; PD = MD = null; TL.pps = (innerWidth < 640 && PF.zoom === 90) ? 55 : PF.zoom; LOOP.on = LOOP.in = false; LOOP.a = LOOP.b = 0; MINI.need = true; TR = 0;
   NOW.ci = -2; NOW.bi = -1; IV.prev = null; countStop(); SCH.last = -1; SCH.mt = -1; SCH.pv = null; LVSon.cancel(); if (PF.tr && TRN.done) { TRN.done = false; PF.speed = PF.tra; }
   if (!W.peaks) { try { const ab = await blob.arrayBuffer(); const buf = await ac().decodeAudioData(ab); W.peaks = peaksOf(buf); if (!W.dur) W.dur = buf.duration; } catch (e) {} }
-  W.iaSeen = iaState(W.ia); W.lyrSaved = W.id ? lyrSnap(W) : null;
+  W.iaSeen = iaState(W.ia); W.detSeen = iaState(iaDet(W)); W.lyrSaved = W.id ? lyrSnap(W) : null;
   if (W.iaSeen === 'fini' && !lyrLines().length && iaLines(W).length) applyIALyrics(true);
   setTab('grid'); renderStudio(); pollIA(); markStart(); autoStems(W);
 }
@@ -2659,23 +2659,35 @@ function iaState(ia) {
   if ((e === 'en_attente' || e === 'en_cours') && Date.now() - num(ia.debut, 0) > 15 * 60 * 1000) return 'bloque';
   return typeof e === 'string' ? e : '';
 }
-const hasStem = (S, t) => !!(S && iaState(S.ia) === 'fini' && S.ia.pistes && typeof S.ia.pistes[t] === 'string');
+// piano et guitare (séparation à la demande) : rangés à part dans ia.detail, avec « reste » = les autres instruments sans eux
+const DETT = ['piano', 'guitare', 'reste'];
+const iaDet = S => S && iaState(S.ia) === 'fini' && S.ia.detail && typeof S.ia.detail === 'object' ? S.ia.detail : null;
+function stemPath(S, t) {
+  if (!S || iaState(S.ia) !== 'fini') return null;
+  const d = DETT.includes(t) ? iaDet(S) : null, P = d ? (iaState(d) === 'fini' ? d.pistes : null) : S.ia.pistes;
+  return P && typeof P[t] === 'string' ? P[t] : null;
+}
+const hasStem = (S, t) => !!stemPath(S, t);
+const hasDet = S => DETT.every(t => hasStem(S, t));
 async function stemBlob(S, t) {
   if (S.stemBlob[t]) return S.stemBlob[t];
-  let b = await LV.download(S.ia.pistes[t]);
+  let b = await LV.download(stemPath(S, t));
   if (!/^audio\//.test(b.type)) b = new Blob([b], { type: 'audio/mp4' });
   S.stemBlob[t] = b; S.stems[t] = URL.createObjectURL(b);
   return b;
 }
 /* ---------- mixeur ---------- */
 let SWAP = false; // passage d'un lecteur à l'autre : pas d'effet de pause
-const MIXN = { voix: ['Voix', 's2'], batterie: ['Batterie', 's3'], basse: ['Basse', 's1'], autres: ['Autres instruments', 's4'], musique: ['Musique', 's4'] };
-const mixTracks = S => hasStems(S) && hasStem(S, 'voix') ? ['voix', 'batterie', 'basse', 'autres'] : hasStem(S, 'voix') && hasStem(S, 'musique') ? ['voix', 'musique'] : [];
-const MIXP = [['orig', 'Original'], ['novox', 'Sans voix'], ['vox', 'Voix seule'], ['nodrum', 'Sans batterie'], ['nobass', 'Sans basse']];
+const MIXN = { voix: ['Voix', 's2'], batterie: ['Batterie', 's3'], basse: ['Basse', 's1'], autres: ['Autres instruments', 's4'], musique: ['Musique', 's4'], piano: ['Piano', 's5'], guitare: ['Guitare', 'd6'], reste: ['Autres instruments', 's4'] };
+const mixTracks = S => hasStems(S) && hasStem(S, 'voix') ? (hasDet(S) ? ['voix', 'batterie', 'basse', 'piano', 'guitare', 'reste'] : ['voix', 'batterie', 'basse', 'autres']) : hasStem(S, 'voix') && hasStem(S, 'musique') ? ['voix', 'musique'] : [];
+const MIXP = [['orig', 'Original'], ['novox', 'Sans voix'], ['vox', 'Voix seule'], ['nodrum', 'Sans batterie'], ['nobass', 'Sans basse'], ['nopiano', 'Sans piano'], ['noguit', 'Sans guitare'], ['piano', 'Piano seul'], ['guit', 'Guitare seule']];
+const MIXDO = { novox: ['m', 'voix'], vox: ['s', 'voix'], nodrum: ['m', 'batterie'], nobass: ['m', 'basse'], nopiano: ['m', 'piano'], noguit: ['m', 'guitare'], piano: ['s', 'piano'], guit: ['s', 'guitare'] };
 function mixState() { if (!W.mx) { W.mx = { v: {}, m: {}, s: {}, p: 'orig', load: '' }; mixTracks(W).forEach(t => { W.mx.v[t] = 1; }); } return W.mx; }
 function mixGains() { const M = mixState(), ts = MX.names, solo = ts.some(t => M.s[t]); MX.gains(ts.map(t => (solo ? !M.s[t] : M.m[t]) ? 0 : M.v[t] * M.v[t])); }
 async function mixOn() {
-  const S = W, M = mixState(); if (MX.on) { mixGains(); return; } if (M.load) return;
+  const S = W, M = mixState(); if (M.load) return;
+  if (MX.on && MX.names.join() === mixTracks(S).join()) { mixGains(); return; }
+  if (MX.on) mixOff(); // piano et guitare arrivés entre-temps : on recharge les pistes
   if (!MX.supported()) { toast('Ce navigateur ne sait pas lire les pistes séparées. Essaie avec Chrome ou Safari à jour.', 4000); return mixReset(); }
   const ts = mixTracks(S);
   try {
@@ -2702,7 +2714,7 @@ function mixReset() { const M = mixState(); M.p = 'orig'; M.m = {}; M.s = {}; Ob
 function mixPreset(p) {
   if (p === 'orig') return mixReset();
   const M = mixState(); M.p = p; M.s = {}; M.m = {}; Object.keys(M.v).forEach(t => { if (!M.v[t]) M.v[t] = 1; });
-  if (p === 'novox') M.m.voix = true; else if (p === 'vox') M.s.voix = true; else if (p === 'nodrum') M.m.batterie = true; else if (p === 'nobass') M.m.basse = true;
+  const a = MIXDO[p]; if (a) M[a[0]][a[1]] = true;
   renderMix(); mixOn();
 }
 function mixTouch(fn) { const M = mixState(); fn(M); M.p = 'perso'; renderMix(); mixOn(); }
@@ -2713,7 +2725,7 @@ function renderMix() {
     $$('#mixbox .mxr').forEach(r => { const t = r.dataset.tk; r.classList.toggle('off', solo ? !M.s[t] : !!M.m[t]); }); { const mp = $('#mxp'); if (mp && document.activeElement !== mp) mp.value = M.p; }
     const l = $('#mixload'); l.hidden = !M.load; l.querySelector('span:last-child').textContent = M.load; return;
   }
-  box.innerHTML = `<div class="mxhd"><h3>Mixeur</h3><select class="sel" id="mxp" aria-label="Réglages rapides du mixeur">${optsHTML(MIXP.filter(([k]) => ts.length > 2 || !/no(drum|bass)/.test(k)).concat(M.p === 'perso' ? [['perso', 'Réglage perso']] : []), M.p)}</select></div>
+  box.innerHTML = `<div class="mxhd"><h3>Mixeur</h3><select class="sel" id="mxp" aria-label="Réglages rapides du mixeur">${optsHTML(MIXP.filter(([k]) => k === 'orig' || ts.includes(MIXDO[k][1])).concat(M.p === 'perso' ? [['perso', 'Réglage perso']] : []), M.p)}</select></div>
   <div class="iahd" id="mixload"${M.load ? '' : ' hidden'}><span class="iaspin" aria-hidden="true"></span><span>${esc(M.load)}</span></div>
   ${ts.map(t => `<div class="mxr${(solo ? !M.s[t] : M.m[t]) ? ' off' : ''}" data-tk="${t}" style="--k:var(--${MIXN[t][1]})"><span class="mxn">${MIXN[t][0]}</span><button type="button" class="mxb" data-mm aria-pressed="${!!M.m[t]}" aria-label="Couper : ${MIXN[t][0]}">Muet</button><button type="button" class="mxb" data-ms aria-pressed="${!!M.s[t]}" aria-label="Écouter seul : ${MIXN[t][0]}">Solo</button><input type="range" min="0" max="1.25" step="0.01" value="${M.v[t]}" aria-label="Volume : ${MIXN[t][0]}"><i class="mxl"><b></b></i></div>`).join('')}`;
 }
@@ -2750,11 +2762,38 @@ async function startIA(S, quiet, langue) {
     else if (!quiet) toast(e && e.u ? e.u : "L'analyse IA n'a pas pu démarrer.");
   }
 }
+function busy(st) { return st === 'en_attente' || st === 'en_cours'; }
+// piano et guitare : séparation à la demande (≈ une minute, environ un centime)
+async function startDet(S) {
+  if (!S || !S.id || !LV.separer) return;
+  const prev = S.ia && S.ia.detail;
+  S.ia = Object.assign({}, S.ia, { detail: { etat: 'en_attente', debut: Date.now() } }); S.detSeen = 'en_attente'; renderIA();
+  try {
+    await LV.separer(S.id);
+    if (W === S) pollIA();
+    toast('Séparation du piano et de la guitare lancée : environ une minute.', 3000);
+  } catch (e) {
+    S.ia = Object.assign({}, S.ia, { detail: prev && iaState(prev) === 'fini' ? prev : { etat: 'erreur', message: e && e.u ? e.u : "La séparation n'a pas pu démarrer." } });
+    if (W === S) renderIA(); if (prev && iaState(prev) === 'fini') toast(e && e.u ? e.u : "La séparation n'a pas pu démarrer.", 4000);
+  }
+}
+const DETSTEP = { telechargement: "Récupération de l'audio", separation: 'Séparation du piano et de la guitare', envoi: 'Envoi des pistes' };
+function detHTML(can) {
+  const d = iaDet(W), st = iaState(d);
+  if (!hasStems(W) || !hasStem(W, 'voix')) return '';
+  const btn = t => can && LV.modalReady && LV.separer ? `<button type="button" class="btn" data-ia="det">${t}</button>` : '';
+  if (st === 'fini' && hasDet(W)) return `<div class="iadet"><span class="mute sm">Piano et guitare séparés : à régler dans le mixeur. Le piano reste approximatif.</span></div>`;
+  if (busy(st)) {
+    const at = st === 'en_attente' ? 0 : Math.max(0, Object.keys(DETSTEP).indexOf(d.etape)) + 1;
+    return `<div class="iadet"><div class="iahd"><span class="iaspin" aria-hidden="true"></span><span>${esc(st === 'en_attente' ? 'Démarrage du serveur (jusqu\'à une minute)' : (DETSTEP[d.etape] || 'Séparation en cours'))}…</span></div><div class="iaprog" aria-hidden="true">${Object.keys(DETSTEP).map((x, i) => `<i class="${i + 1 < at ? 'ok' : i + 1 === at ? 'on' : ''}"></i>`).join('')}</div></div>`;
+  }
+  if (st === 'erreur' || st === 'bloque') return `<div class="iadet"><span class="ier">${esc(st === 'bloque' ? 'La séparation du piano et de la guitare est bloquée depuis plus de 15 minutes.' : (d.message || 'La séparation du piano et de la guitare a échoué.'))}</span>${btn('Réessayer')}</div>`;
+  return can && LV.modalReady && LV.separer ? `<div class="iadet"><span class="mute sm">Piano et guitare : pistes à part dans le mixeur. Environ une minute et un centime. Le piano reste approximatif.</span>${btn('Séparer piano et guitare')}</div>` : '';
+}
 function pollIA() {
   clearTimeout(IA.timer);
   if (!W || !W.id || !K.on) return;
-  const st = iaState(W.ia);
-  if (st !== 'en_attente' && st !== 'en_cours') return;
+  if (!busy(iaState(W.ia)) && !busy(iaState(iaDet(W)))) return;
   const S = W;
   IA.timer = setTimeout(async () => {
     try { const ia = await LV.getIA(S.id); if (W !== S) return; S.ia = ia || S.ia; onIA(); } catch (e) {}
@@ -2763,6 +2802,11 @@ function pollIA() {
 }
 function onIA() {
   const st = iaState(W.ia), was = W.iaSeen; W.iaSeen = st;
+  const dst = iaState(iaDet(W)), dwas = W.detSeen; W.detSeen = dst;
+  if (st === 'fini' && was === 'fini' && dst === 'fini' && busy(dwas)) {
+    mixReset(); toast('Piano et guitare séparés : ils sont dans le mixeur.', 4000);
+    const b = $('#stabs [data-tab=mix]'); if (b) b.classList.add('new');
+  }
   if (st === 'fini' && was !== 'fini') {
     const n = iaLines(W).filter(l => l.t).length;
     if (n && !lyrLines().length) { applyIALyrics(true); toast(`Analyse IA terminée : ${n} ligne${n > 1 ? 's' : ''} de paroles ajoutée${n > 1 ? 's' : ''}. Vérifie-les, puis enregistre.`, 6000); }
@@ -2783,7 +2827,8 @@ function renderIA() {
     h = `<h3>Analyse IA</h3>
       <span class="mute sm">${n ? `${n} ligne${n > 1 ? 's' : ''} de paroles${ia.langue ? ' en ' + esc(IALNAME[ia.langue] || String(ia.langue)) : ''}` : 'Pas de paroles détectées'}${hasStems(W) ? '' : " · relance l'IA pour avoir la basse et la batterie séparées"}${iaGrid(W) ? '' : " · relance l'IA pour avoir les nouveaux accords"}</span>
       ${W.stemBusy ? '<span class="iahd"><span class="iaspin" aria-hidden="true"></span><span>Accords refaits sur les pistes séparées…</span></span>' : can && iaGrid(W) ? '<button type="button" class="btn" data-ia="grille">Reprendre la grille de l\'IA</button>' : can && hasStem(W, 'musique') ? '<button type="button" class="btn" data-ia="chords">Refaire la grille sans la voix</button>' : ''}
-      ${run("Relancer l'IA")}`;
+      ${detHTML(can)}
+      ${busy(iaState(iaDet(W))) ? '' : run("Relancer l'IA")}`;
   } else if (st === 'en_attente' || st === 'en_cours') {
     const step = st === 'en_attente' ? 'Démarrage du serveur (jusqu\'à une minute)' : (IASTEP[ia.etape] || 'Analyse en cours');
     const at = st === 'en_attente' ? 0 : Math.max(0, Object.keys(IASTEP).indexOf(ia.etape)) + 1;
@@ -2802,6 +2847,7 @@ $('#sia').addEventListener('click', e => {
   if (b.dataset.ia === 'run') startIA(W, false, $('#ialang') ? $('#ialang').value : '');
   else if (b.dataset.ia === 'grille') reanalyse('ia');
   else if (b.dataset.ia === 'chords') reanalyse(hasStems(W) ? 'pistes' : 'musique');
+  else if (b.dataset.ia === 'det') { b.disabled = true; startDet(W); }
 });
 // paroles de l'IA ([{t, s, e}] en secondes) → lignes calées sur les temps, une ligne vide quand la pause dépasse 2,5 s
 function iaLines(S) {
