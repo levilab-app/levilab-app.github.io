@@ -60,6 +60,8 @@ const SECNAMES = ['Intro','Couplet','Pré-refrain','Refrain','Pont','Instrumenta
 PF.zoom = clamp(PF.zoom, 20, 400);
 if (!['auto','on','off'].includes(PF.anim)) PF.anim = 'auto';
 setRM(PF.anim);
+const optsHTML = (list, v) => list.map(([k, l]) => `<option value="${esc(String(k))}"${String(k) === String(v) ? ' selected' : ''}>${esc(l)}</option>`).join('');
+function setOpts(el, h, v) { if (el._h !== h && document.activeElement !== el) { el.innerHTML = h; el._h = h; } if (v != null) el.value = String(v); }
 function savePF() { try { localStorage.setItem('levilab-prefs', JSON.stringify(PF)); } catch (e) {} }
 
 let W = null;          // chant ouvert dans le studio
@@ -766,21 +768,23 @@ function renderFret(c, open) {
   const inner = FDEFS + fretSvg(bass, marks), vb = `viewBox="0 0 ${FB.T} ${FB.H}"`;
   if (!box.querySelector('.fretw')) box.innerHTML = '<div class="istage"><div class="iscr"></div><div class="fmini" aria-hidden="true"></div><div class="fretw" tabindex="0" aria-label="Manche : fais glisser pour te déplacer"></div></div><div class="ictl"></div>';
   box.querySelector('.iscr').innerHTML = screenHTML(c, !has || useAll ? '' : bass ? handBox(bb.map(x => x.g)) : shape ? chordBox(shape) : '');
-  const opt = (k, l, on) => `<button type="button" data-ins="${k}" class="${on ? 'on' : ''}" aria-pressed="${on}">${l}</button>`, pos = useAll ? [] : bass ? bps.map((p, k) => opt('b:' + p.n, p.n, k === bi)) : shapes.map((_, k) => opt('g:' + k, k + 1, k === gi));
-  box.querySelector('.ictl').innerHTML = `<div class="seg" role="group" aria-label="Ce qui est écrit sur les notes">${opt('l:note', 'Notes', PF.lab === 'note')}${opt('l:doigt', 'Doigts', PF.lab === 'doigt')}${opt('l:deg', 'Degrés', PF.lab === 'deg')}</div>${pos.length > 1 ? `<div class="seg" role="group" aria-label="${bass ? 'Corde de départ' : 'Position'}"><span class="segl">${bass ? 'Corde' : 'Position'}</span>${pos.join('')}</div>` : ''}<span class="sp"></span><span class="tg"><button type="button" class="ic sm" data-ins="z-" aria-label="Dézoomer l'instrument">−</button><span class="zv">${Math.round(z * 100)} %</span><button type="button" class="ic sm" data-ins="z+" aria-label="Zoomer l'instrument">+</button></span>`;
+  const pos = useAll ? [] : bass ? bps.map(p => ['b:' + p.n, p.n === '+8' ? 'Octave au-dessus' : 'Corde de ' + p.n]) : shapes.map((_, k) => ['g:' + k, 'Position ' + (k + 1)]), posV = useAll ? '' : bass ? 'b:' + (bps[bi] || {}).n : 'g:' + gi;
+  const ictl = box.querySelector('.ictl'), ih = `<select class="sel" data-insel="l" aria-label="Ce qui est écrit sur les notes">${optsHTML([['l:note', 'Noms des notes'], ['l:doigt', 'Doigts'], ['l:deg', 'Degrés']], 'l:' + PF.lab)}</select>${pos.length > 1 ? `<select class="sel" data-insel="p" aria-label="${bass ? 'Corde de départ' : 'Position'}">${optsHTML(pos, posV)}</select>` : ''}<span class="sp"></span><span class="tg"><button type="button" class="ic sm" data-ins="z-" aria-label="Dézoomer l'instrument">−</button><span class="zv">${Math.round(z * 100)} %</span><button type="button" class="ic sm" data-ins="z+" aria-label="Zoomer l'instrument">+</button></span>`;
+  if (ictl._h !== ih && !ictl.contains(document.activeElement && document.activeElement.tagName === 'SELECT' ? document.activeElement : null)) { ictl.innerHTML = ih; ictl._h = ih; }
   const w = box.querySelector('.fretw'); w.style.setProperty('--z', z); w.classList.toggle('zoomed', z > 1);
   w.innerHTML = `<svg ${vb} role="img" aria-label="${bass ? 'Basse' : 'Guitare'}, accord ${esc(has ? clab(c) : 'aucun')}">${inner}</svg>`;
   box.querySelector('.fmini').innerHTML = phone && z > 1 ? `<svg ${vb}>${inner}</svg>` : '';
   if (z > 1 && w.clientWidth) { const k = w.scrollWidth / FB.T, m = useAll ? FB.N + 60 : xs.length ? (Math.min(...xs) + Math.max(...xs)) / 2 : FB.N + 80; w.scrollTop = Math.max(0, FB.mid * k - w.clientHeight / 2 + 8); w.scrollTo({ left: Math.max(0, m * k - w.clientWidth / 2), behavior: RM ? 'auto' : 'smooth' }); }
   IV.keys = null;
 }
-$('#iview').addEventListener('click', e => {
-  const b = e.target.closest('[data-ins]'); if (!b) return;
-  const [k, v] = b.dataset.ins.split(':');
+function insDo(code) {
+  const [k, v] = code.split(':');
   if (k === 'l') { PF.lab = v; savePF(); } else if (k === 'g') INS.pos = +v; else if (k === 'b') INS.bpos = v;
   else { const st = [1, 1.5, 2, 2.6, 3.2, 4, 5], z = insZoom(), j = st.reduce((p, x, q) => Math.abs(x - z) < Math.abs(st[p] - z) ? q : p, 0); INS.z = st[clamp(j + (k === 'z+' ? 1 : -1), 0, st.length - 1)]; }
-  renderInst(); const nb = $(`#iview [data-ins="${b.dataset.ins}"]`); if (nb) nb.focus({ preventScroll: true });
-});
+  renderInst();
+}
+$('#iview').addEventListener('click', e => { const b = e.target.closest('[data-ins]'); if (!b) return; insDo(b.dataset.ins); const nb = $(`#iview [data-ins="${b.dataset.ins}"]`); if (nb) nb.focus({ preventScroll: true }); });
+$('#iview').addEventListener('change', e => { const m = e.target.closest('select[data-insel]'); if (!m) return; const w = m.dataset.insel; m.blur(); insDo(m.value); const nm2 = $(`#iview select[data-insel="${w}"]`); if (nm2) nm2.focus({ preventScroll: true }); });
 // glisser le manche à la souris
 let PAN = null;
 $('#iview').addEventListener('pointerdown', e => { const w = e.target.closest('.fretw'); if (w && e.pointerType === 'mouse') PAN = { w, x: e.clientX, l: w.scrollLeft }; });
@@ -1992,8 +1996,8 @@ function renderSecPanel() {
   const p = $('#stpan'); p.hidden = !SECM; if (!SECM) { p.innerHTML = ''; return; }
   const rs = secRanges(), s = rs[SECM.sel], i = s.i, first = i === 0, lastS = i === rs.length - 1, step = (w, a, dis, lab) => `<button type="button" class="ic sm" data-so="${w}${a}" ${dis ? 'disabled' : ''} aria-label="${lab}">${a === '-' ? '−' : '+'}</button>`;
   const same = rs.filter(x => x.i !== i && x.name === s.name && x.t === s.t);
-  p.innerHTML = `<div class="chips stch" role="group" aria-label="Type de section">${SECT.map(x => `<button type="button" class="chip${x[0] === s.t ? ' on' : ''}" data-sty="${x[0]}" style="--k:var(--${x[2]})">${x[1]}</button>`).join('')}</div>
-  <div class="strows"><label class="row"><span>Nom</span><input type="text" id="stname" maxlength="24" value="${esc(s.name)}" autocomplete="off"></label>
+  p.innerHTML = `<div class="strows"><label class="row"><span>Type</span><select class="sel sttype" id="sttype" style="--k:var(--${(SECT.find(x => x[0] === s.t) || SECT[SECT.length - 1])[2]})">${optsHTML(SECT.map(x => [x[0], x[1]]), s.t)}</select></label>
+  <label class="row"><span>Nom</span><input type="text" id="stname" maxlength="24" value="${esc(s.name)}" autocomplete="off"></label>
   <div class="row"><span>Début : mesure ${barOf(s.a) || 1}</span><span class="tg">${step('a', '-', first, 'Commencer une mesure plus tôt')}${step('a', '+', first, 'Commencer une mesure plus tard')}</span></div>
   <div class="row"><span>Fin : mesure ${Math.max(1, barOf(s.z - 1))}</span><span class="tg">${step('z', '-', lastS, 'Finir une mesure plus tôt')}${step('z', '+', lastS, 'Finir une mesure plus tard')}</span></div>
   <div class="row"><span>Répétée</span><span class="tg">${step('x', '-', s.x < 2, 'Une répétition de moins')}<b>×${s.x}</b>${step('x', '+', s.x >= 8, 'Une répétition de plus')}</span></div></div>
@@ -2011,10 +2015,13 @@ function secMove(i, k) { // la limite entre i-1 et i ; chaque section garde au m
 }
 function secDo(fn) { fn(); renderGrid(); TL.need = true; }
 $('#stedit').addEventListener('click', () => secOpen(null));
+$('#stpan').addEventListener('change', e => {
+  if (e.target.id !== 'sttype' || !SECM || !W) return; const v = e.target.value, S = W.sections[SECM.sel];
+  secDo(() => { S.name = SECT.find(x => x[0] === v)[1]; delete S.t; if (v === 'autre') S.t = 'autre'; });
+});
 $('#stpan').addEventListener('click', async e => {
   const t = e.target.closest('button'); if (!t || !SECM || !W) return;
   const i = SECM.sel, ss = W.sections, S = ss[i], rs = secRanges(), R = rs[i];
-  if (t.dataset.sty) return secDo(() => { S.name = SECT.find(x => x[0] === t.dataset.sty)[1]; delete S.t; if (t.dataset.sty === 'autre') S.t = 'autre'; });
   const op = t.dataset.so; if (!op) return;
   if (op === 'apply') return secApply();
   if (op === 'cancel') return secClose(true);
@@ -2148,7 +2155,7 @@ function renderStudio() {
 /* ---------- contrôles ---------- */
 function syncControls() {
   syncAnim(); syncMet(); $('#tmet').checked = PF.met; syncSyn(); $('#tsimp').checked = PF.simp; $('#tdcol').checked = PF.dcol; { const bd = $('#bdeg'); bd.setAttribute('aria-pressed', String(PF.nota === 'deg')); bd.classList.toggle('on', PF.nota === 'deg'); } $('#tvol').value = PF.vol; loopChanged();
-  $$('#tnota button').forEach(b => b.classList.toggle('on', b.dataset.n === PF.nota));
+  $('#tnota').value = PF.nota;
   $$('#tview button').forEach(b => b.classList.toggle('on', b.dataset.v === PF.view));
   $('.tlw').hidden = PF.view !== 'tl'; $('.tlh').hidden = PF.view !== 'tl';
   syncKeys();
@@ -2161,15 +2168,15 @@ $('#tspeed').addEventListener('input', e => setSpeed(+e.target.value));
 $('#tspd').addEventListener('click', () => { setSpeed(1); toast('Vitesse normale', 1200); });
 $('#tmet').addEventListener('change', e => { PF.met = e.target.checked; if (PF.met) ac(); schReset(audio.currentTime || 0); savePF(); syncMet(); });
 // réglages du métronome, du décompte et de l'entraînement
-function syncAnim() { $$('#tanim button').forEach(b => { const on = b.dataset.v2 === PF.anim; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }); $('#tanimh').hidden = !(PF.anim === 'auto' && MQ_RM.matches); }
-$('#tanim').addEventListener('click', e => { const b = e.target.closest('[data-v2]'); if (!b) return; PF.anim = b.dataset.v2; savePF(); setRM(PF.anim); syncAnim(); });
+function syncAnim() { $('#tanim').value = PF.anim; $('#tanimh').hidden = !(PF.anim === 'auto' && MQ_RM.matches); }
+$('#tanim').addEventListener('change', e => { PF.anim = e.target.value; savePF(); setRM(PF.anim); syncAnim(); });
 function syncMet() {
   $('#metbox').hidden = !PF.met; $('#trbox').hidden = !PF.tr; $('#ttr').checked = PF.tr; $('#tmetv').value = PF.metv; $('#tmeta').checked = PF.meta; $('#tmetf').checked = PF.metf; $('#tmetseul').checked = PF.metseul;
-  [['#tmets', PF.mets], ['#tmetb', PF.metb], ['#tcount', PF.count], ['#ttrs', PF.trs], ['#ttrn', PF.trn]].forEach(([id, v]) => $$(id + ' button').forEach(b => { const on = b.dataset.v2 === String(v); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }));
+  [['#tmets', PF.mets], ['#tmetb', PF.metb], ['#tcount', PF.count], ['#ttrs', PF.trs], ['#ttrn', PF.trn]].forEach(([id, v]) => { $(id).value = String(v); });
   $('#ttra').value = PF.tra; $('#ttrz').value = PF.trz; $('#ttrav').textContent = Math.round(PF.tra * 100) + ' %'; $('#ttrzv').textContent = Math.round(PF.trz * 100) + ' %';
   applyMute(); LVSon.metVol(PF.metv); showSpeed();
 }
-const segSet = (id, key, num2, after) => $(id).addEventListener('click', e => { const b = e.target.closest('[data-v2]'); if (!b) return; PF[key] = num2 ? +b.dataset.v2 : b.dataset.v2; savePF(); syncMet(); if (after) after(); });
+const segSet = (id, key, num2, after) => $(id).addEventListener('change', e => { const v = e.target.value; PF[key] = num2 ? +v : v; savePF(); syncMet(); if (after) after(); });
 const testClick = () => { ac(); LVSon.metVol(PF.metv); if (audio.paused) { const t = actx.currentTime + 0.03; LVSon.click(t, PF.mets, PF.meta ? 2 : 1); LVSon.click(t + 0.28, PF.mets, 1); } };
 segSet('#tmets', 'mets', false, testClick); segSet('#tmetb', 'metb', true, () => schReset(audio.currentTime || 0)); segSet('#tcount', 'count', true); segSet('#ttrs', 'trs', true); segSet('#ttrn', 'trn', true);
 $('#tmetv').addEventListener('input', e => { PF.metv = +e.target.value; LVSon.metVol(PF.metv); savePF(); });
@@ -2182,7 +2189,7 @@ $('#tsyn').addEventListener('change', e => { PF.syn = e.target.checked; if (PF.s
 function syncSyn() {
   $('#synbox').hidden = !PF.syn; $('#tsyn').checked = PF.syn;
   [['piano', 'jp', 'vp'], ['basse', 'jb', 'vb'], ['guitare', 'jg', 'vg']].forEach(([i, j, v]) => { $('#j' + i).checked = PF[j]; $('#v' + i).value = PF[v]; $('#v' + i).disabled = !PF[j]; LVSon.vol(i, PF[v]); });
-  $$('#tsty button').forEach(b => { const on = b.dataset.v2 === PF.sty; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+  $('#tsty').value = PF.sty;
 }
 const hearNow = () => { if (!W || !audio.paused) return; const ci = cAtBeat(bIdx(cur())), c = ci >= 0 && W.chords[ci].q !== 'N' ? W.chords[ci] : W.chords.find(x => x.q !== 'N'); if (c) { LVSon.hush(); hearChord(c); } };
 [['piano', 'jp', 'vp'], ['basse', 'jb', 'vb'], ['guitare', 'jg', 'vg']].forEach(([i, j, v]) => {
@@ -2190,7 +2197,7 @@ const hearNow = () => { if (!W || !audio.paused) return; const ci = cAtBeat(bIdx
   $('#v' + i).addEventListener('input', e => { PF[v] = +e.target.value; LVSon.vol(i, PF[v]); savePF(); });
   $('#v' + i).addEventListener('change', hearNow);
 });
-$('#tsty').addEventListener('click', e => { const b = e.target.closest('[data-v2]'); if (b) { PF.sty = b.dataset.v2; savePF(); syncSyn(); schReset(audio.currentTime || 0); } });
+$('#tsty').addEventListener('change', e => { PF.sty = e.target.value; savePF(); syncSyn(); schReset(audio.currentTime || 0); });
 $('#tdcol').addEventListener('change', e => { PF.dcol = e.target.checked; savePF(); refreshAll(); });
 $('#bdeg').addEventListener('click', () => setNota(PF.nota === 'deg' ? PF.abc : 'deg'));
 function setNota(n) { PF.nota = n; if (n !== 'deg') PF.abc = n; savePF(); syncControls(); refreshAll(); }
@@ -2198,20 +2205,18 @@ $('#tsimp').addEventListener('change', e => { PF.simp = e.target.checked; savePF
 $('#tvol').addEventListener('input', e => { PF.vol = +e.target.value; audio.volume = PF.vol; savePF(); });
 $('#tloop').addEventListener('change', e => { if (!W) return; if (e.target.checked && !(LOOP.b > LOOP.a)) loopHere(); else { LOOP.on = e.target.checked; LOOP.in = false; loopChanged(); } });
 $('#tloopbar').addEventListener('click', () => { if (!W) return; const k = bIdx(audio.currentTime || 0); loopBar(k, k); });
-$('#tnota').addEventListener('click', e => { const b = e.target.closest('[data-n]'); if (b) setNota(b.dataset.n); });
+$('#tnota').addEventListener('change', e => setNota(e.target.value));
 // tonalité choisie : on montre la note visée (Sol, La…) plutôt que « +2 » ; TR reste l'écart en demi-tons (−6 à +6)
 const semiTxt = n => Math.abs(n) + ' demi-ton' + (Math.abs(n) > 1 ? 's' : '') + (n > 0 ? ' plus haut' : ' plus bas');
 function syncKeys() {
-  const box = $('#tkeys'), k0 = W && W.keys && W.keys[0];
-  $('#ttm').disabled = !k0 || TR <= -6; $('#ttp').disabled = !k0 || TR >= 6;
-  if (!k0) { $('#ttkey').textContent = '—'; $('#ttv').textContent = ''; box.hidden = true; return; }
-  const mi = k0.mode === 'min', name = p => nm(p, mi ? p + 3 : p) + (mi ? 'm' : '');
-  $('#ttkey').textContent = keyLabel(k0);
-  $('#ttv').textContent = TR ? `À l'origine ${keyLabel({ pc: k0.pc - TR, mode: k0.mode })} · ${semiTxt(TR)}` : "Tonalité d'origine";
-  if (W.keys.length > 1) $('#ttv').textContent += ' · les modulations suivent';
-  const cur = (k0.pc + TR + 120) % 12, org = (k0.pc % 12 + 12) % 12;
-  box.hidden = false;
-  box.innerHTML = [0,1,2,3,4,5,6,7,8,9,10,11].map(p => `<button type="button" data-p="${p}" class="${p === cur ? 'on' : ''}${p === org ? ' orig' : ''}" aria-pressed="${p === cur}"${p === org ? ' title="Tonalité d\'origine"' : ''}>${name(p)}</button>`).join('');
+  const sk = $('#ttkey'), k0 = W && W.keys && W.keys[0];
+  $('#ttm').disabled = !k0 || TR <= -6; $('#ttp').disabled = !k0 || TR >= 6; sk.disabled = !k0;
+  if (!k0) { setOpts(sk, '<option>—</option>'); $('#ttv').textContent = ''; return; }
+  const org = (k0.pc % 12 + 12) % 12, cur = (org + TR + 120) % 12;
+  // une option par tonalité d'arrivée (Do à Si) ; l'écart choisi reste entre −5 et +6 demi-tons
+  const list = [0,1,2,3,4,5,6,7,8,9,10,11].map(p => { const d = ((p - org) % 12 + 12) % 12, tr = d > 6 ? d - 12 : d; return [p, keyLabel({ pc: k0.pc + tr - TR, mode: k0.mode }) + (p === org ? ' (origine)' : '')]; });
+  setOpts(sk, optsHTML(list), cur);
+  $('#ttv').textContent = (TR ? `À l'origine ${keyLabel({ pc: k0.pc - TR, mode: k0.mode })} · ${semiTxt(TR)}` : "Tonalité d'origine du chant") + (W.keys.length > 1 ? ' · les modulations suivent' : '');
 }
 function setTR(v) {
   const was = TR; TR = clamp(v, -6, 6); if (TR === was) return;
@@ -2220,9 +2225,8 @@ function setTR(v) {
 }
 $('#ttm').addEventListener('click', () => setTR(TR - 1));
 $('#ttp').addEventListener('click', () => setTR(TR + 1));
-$('#tkeys').addEventListener('click', e => {
-  const b = e.target.closest('[data-p]'); if (!b || !W) return;
-  const d = ((+b.dataset.p - W.keys[0].pc) % 12 + 12) % 12; setTR(d > 6 ? d - 12 : d);
+$('#ttkey').addEventListener('change', e => {
+  if (!W) return; const d = ((+e.target.value - W.keys[0].pc) % 12 + 12) % 12; setTR(d > 6 ? d - 12 : d);
 });
 $('#taudio').addEventListener('change', () => applyAudioShift());
 function encodeWav(x, sr) {
@@ -2705,20 +2709,20 @@ function mixTouch(fn) { const M = mixState(); fn(M); M.p = 'perso'; renderMix();
 function renderMix() {
   const box = $('#mixbox'), ts = W && W.id && CLOUD ? mixTracks(W) : []; box.hidden = !ts.length; if (!ts.length) { box.innerHTML = ''; return; }
   const M = mixState(), solo = ts.some(t => M.s[t]); ts.forEach(t => { if (M.v[t] == null) M.v[t] = 1; });
-  if (document.activeElement && document.activeElement.matches('#mixbox input[type=range]') && box.children.length) { // pendant qu'on tire un curseur, on ne recrée pas la liste
-    $$('#mixbox .mxr').forEach(r => { const t = r.dataset.tk; r.classList.toggle('off', solo ? !M.s[t] : !!M.m[t]); }); $$('#mixbox [data-mp]').forEach(b => b.classList.toggle('on', b.dataset.mp === M.p));
+  if (document.activeElement && document.activeElement.matches('#mixbox input[type=range], #mixbox select') && box.children.length) { // pendant qu'on tire un curseur, on ne recrée pas la liste
+    $$('#mixbox .mxr').forEach(r => { const t = r.dataset.tk; r.classList.toggle('off', solo ? !M.s[t] : !!M.m[t]); }); { const mp = $('#mxp'); if (mp && document.activeElement !== mp) mp.value = M.p; }
     const l = $('#mixload'); l.hidden = !M.load; l.querySelector('span:last-child').textContent = M.load; return;
   }
-  box.innerHTML = `<h3>Mixeur</h3><div class="chips mxp" role="group" aria-label="Réglages rapides">${MIXP.filter(([k]) => ts.length > 2 || !/no(drum|bass)/.test(k)).map(([k, l]) => `<button type="button" class="chip${M.p === k ? ' on' : ''}" data-mp="${k}" aria-pressed="${M.p === k}">${l}</button>`).join('')}</div>
+  box.innerHTML = `<div class="mxhd"><h3>Mixeur</h3><select class="sel" id="mxp" aria-label="Réglages rapides du mixeur">${optsHTML(MIXP.filter(([k]) => ts.length > 2 || !/no(drum|bass)/.test(k)).concat(M.p === 'perso' ? [['perso', 'Réglage perso']] : []), M.p)}</select></div>
   <div class="iahd" id="mixload"${M.load ? '' : ' hidden'}><span class="iaspin" aria-hidden="true"></span><span>${esc(M.load)}</span></div>
   ${ts.map(t => `<div class="mxr${(solo ? !M.s[t] : M.m[t]) ? ' off' : ''}" data-tk="${t}" style="--k:var(--${MIXN[t][1]})"><span class="mxn">${MIXN[t][0]}</span><button type="button" class="mxb" data-mm aria-pressed="${!!M.m[t]}" aria-label="Couper : ${MIXN[t][0]}">Muet</button><button type="button" class="mxb" data-ms aria-pressed="${!!M.s[t]}" aria-label="Écouter seul : ${MIXN[t][0]}">Solo</button><input type="range" min="0" max="1.25" step="0.01" value="${M.v[t]}" aria-label="Volume : ${MIXN[t][0]}"><i class="mxl"><b></b></i></div>`).join('')}`;
 }
 $('#mixbox').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || !W) return;
-  if (b.dataset.mp) return mixPreset(b.dataset.mp);
   const t = b.closest('.mxr').dataset.tk; mixTouch(M => { const k = 'mm' in b.dataset ? 'm' : 's'; M[k][t] = !M[k][t]; if (k === 's' && M.s[t]) M.m[t] = false; });
   const again = $(`#mixbox .mxr[data-tk="${t}"] [${'mm' in b.dataset ? 'data-mm' : 'data-ms'}]`); if (again) again.focus();
 });
+$('#mixbox').addEventListener('change', e => { if (e.target.id === 'mxp' && W && e.target.value !== 'perso') mixPreset(e.target.value); });
 $('#mixbox').addEventListener('input', e => { const r = e.target.closest('.mxr'); if (r && W) mixTouch(M => { let v = +e.target.value; if (Math.abs(v - 1) < 0.03) v = 1; M.v[r.dataset.tk] = v; }); });
 $('#mixbox').addEventListener('change', e => { if (e.target.type === 'range') e.target.blur(); });
 function mixMeters() {
@@ -2901,7 +2905,7 @@ $('#lstyle').innerHTML += STYLES.map(x => `<option>${x}</option>`).join('');
 $('#lstyle').addEventListener('change', e => { LF.style = e.target.value; renderLib(); });
 $('#lfil').addEventListener('click', () => { const o = $('#lmore').hidden; $('#lmore').hidden = !o; $('#lfil').setAttribute('aria-expanded', String(o)); });
 const STATS = [['', 'Tous', () => true], ['todo', 'À vérifier', s => !s.ok], ['ok', 'Vérifiés', s => s.ok], ['me', 'Mes chants', s => s.uid === K.uid]];
-$('#lstat').addEventListener('click', e => { const b = e.target.closest('[data-s]'); if (!b) return; LF.stat = b.dataset.s; renderLib(); });
+$('#lstat').addEventListener('change', e => { LF.stat = e.target.value; renderLib(); });
 $('#lq').addEventListener('input', e => { LF.q = e.target.value; renderLib(); });
 $('#llevel').addEventListener('change', e => { LF.level = e.target.value; renderLib(); });
 $('#lsort').addEventListener('change', e => { LF.sort = e.target.value; renderLib(); });
@@ -2921,8 +2925,8 @@ function renderLib() {
   const grid = $('#lgrid');
   const okN = LIB.filter(s => s.ok).length;
   $('#lstats').innerHTML = LIB.length ? `<div class="prog"><i aria-hidden="true"><b style="width:${Math.round(okN / LIB.length * 100)}%"></b></i><span>${okN} sur ${LIB.length} vérifié${okN > 1 ? 's' : ''}</span></div>` : '';
-  $('#lstat').innerHTML = STATS.map(([k, l, f]) => `<button type="button" class="chip${LF.stat === k ? ' on' : ''}" aria-pressed="${LF.stat === k}" data-s="${k}">${l} ${LIB.filter(f).length}</button>`).join('');
-  $('.filters').hidden = !LIBREADY; $('#lstat').hidden = !LIBREADY || !LIB.length; $('#lstats').hidden = !LIBREADY; $('.lib-hd').hidden = !LIBREADY && LIBERR === 'login';
+  setOpts($('#lstat'), optsHTML(STATS.map(([k, l, f]) => [k, `${l} (${LIB.filter(f).length})`])), LF.stat);
+  $('.filters').hidden = !LIBREADY; $('.lstatw').hidden = !LIBREADY || !LIB.length; $('#lstats').hidden = !LIBREADY; $('.lib-hd').hidden = !LIBREADY && LIBERR === 'login';
   if (!LIBREADY) $('#lmore').hidden = true;
   if (!LIBREADY) {
     if (LIBERR === 'login') { if (!grid.querySelector('#fauth')) grid.innerHTML = authHTML(); return; }

@@ -44,7 +44,7 @@
       <select id="llevel" aria-label="Niveau"><option value="">Tous les niveaux</option></select>
       <select id="lsort" aria-label="Trier"><option value="new">Plus récents</option><option value="title">Titre A → Z</option><option value="bpm">Tempo</option></select>
     </div>
-    <div class="chips" id="lstat" role="group" aria-label="État des chants"></div>
+    <div class="lstatw"><select class="sel" id="lstat" aria-label="État des chants"></select></div>
     <div id="lgrid"></div>
   </div>
 </section>
@@ -164,13 +164,13 @@
         <div class="iabar" id="sia" hidden></div>
         <div class="block">
           <h3>Affichage des accords</h3>
-          <div class="row"><span>Notation</span><div class="seg" id="tnota" role="group" aria-label="Notation des accords"><button type="button" data-n="fr">Do Ré</button><button type="button" data-n="en">C D</button><button type="button" data-n="deg">Degrés</button></div></div>
-          <div class="row trow"><span>Tonalité<small class="mute" id="ttv"></small></span><span class="tg"><button type="button" class="ic" id="ttm" aria-label="Un demi-ton plus bas">−</button><b id="ttkey">—</b><button type="button" class="ic" id="ttp" aria-label="Un demi-ton plus haut">+</button></span></div>
-          <div class="keys" id="tkeys" role="group" aria-label="Choisir la tonalité"></div>
+          <div class="row"><span>Notation</span><select class="sel" id="tnota" aria-label="Notation des accords"><option value="fr">Do Ré Mi</option><option value="en">C D E</option><option value="deg">Degrés</option></select></div>
+          <div class="row trow"><span>Tonalité</span><span class="tg"><button type="button" class="ic" id="ttm" aria-label="Un demi-ton plus bas">−</button><select class="sel" id="ttkey" aria-label="Tonalité"></select><button type="button" class="ic" id="ttp" aria-label="Un demi-ton plus haut">+</button></span></div>
+          <p class="mute sm trsub" id="ttv"></p>
           <label class="row sw"><span>Transposer aussi l'audio</span><input type="checkbox" id="taudio"></label>
           <label class="row sw"><span>Une couleur par degré</span><input type="checkbox" id="tdcol"></label>
           <label class="row sw"><span>Simplifier les accords</span><input type="checkbox" id="tsimp"></label>
-          <div class="row"><span>Animations</span><div class="seg" id="tanim" role="group" aria-label="Animations"><button type="button" data-v2="auto">Auto</button><button type="button" data-v2="on">Oui</button><button type="button" data-v2="off">Non</button></div></div>
+          <div class="row"><span>Animations</span><select class="sel" id="tanim" aria-label="Animations"><option value="auto">Auto</option><option value="on">Oui</option><option value="off">Non</option></select></div>
           <p class="mute sm" id="tanimh" hidden>Cet appareil demande moins d'animations : elles sont coupées. Choisis « Oui » pour les voir quand même.</p>
         </div>
       </div>
@@ -205,24 +205,24 @@
           <div class="row"><label class="tgl"><input type="checkbox" id="jpiano"><span>Piano</span></label><input type="range" id="vpiano" min="0" max="1" step="0.05" aria-label="Volume du piano"></div>
           <div class="row"><label class="tgl"><input type="checkbox" id="jbasse"><span>Basse</span></label><input type="range" id="vbasse" min="0" max="1" step="0.05" aria-label="Volume de la basse"></div>
           <div class="row"><label class="tgl"><input type="checkbox" id="jguitare"><span>Guitare</span></label><input type="range" id="vguitare" min="0" max="1" step="0.05" aria-label="Volume de la guitare"></div>
-          <div class="row col"><span>Style de jeu</span><div class="seg wide" id="tsty" role="group" aria-label="Style de jeu"><button type="button" data-v2="plaque">Plaqué</button><button type="button" data-v2="arpege">Arpège</button><button type="button" data-v2="rythme">Rythme</button></div></div>
+          <div class="row"><span>Style de jeu</span><select class="sel" id="tsty" aria-label="Style de jeu"><option value="plaque">Plaqué</option><option value="arpege">Arpège</option><option value="rythme">Rythme</option></select></div>
         </div>
         <label class="row sw"><span>Métronome</span><input type="checkbox" id="tmet"></label>
         <div class="subset" id="metbox" hidden>
           <label class="row" for="tmetv"><span>Volume</span><input type="range" id="tmetv" min="0" max="1" step="0.05" value="0.7"></label>
-          <div class="row col"><span>Son</span><div class="seg wide" id="tmets" role="group" aria-label="Son du métronome"><button type="button" data-v2="clic">Clic</button><button type="button" data-v2="bois">Bois</button><button type="button" data-v2="charley">Charley</button><button type="button" data-v2="cloche">Cloche</button></div></div>
-          <div class="row col"><span>Subdivisions</span><div class="seg wide" id="tmetb" role="group" aria-label="Subdivisions"><button type="button" data-v2="1">Noires</button><button type="button" data-v2="2">Croches</button><button type="button" data-v2="3">Triolets</button><button type="button" data-v2="4">Doubles</button></div></div>
+          <div class="row"><span>Son</span><select class="sel" id="tmets" aria-label="Son du métronome"><option value="clic">Clic</option><option value="bois">Bois</option><option value="charley">Charley</option><option value="cloche">Cloche</option></select></div>
+          <div class="row"><span>Subdivisions</span><select class="sel" id="tmetb" aria-label="Subdivisions"><option value="1">Noires</option><option value="2">Croches</option><option value="3">Triolets</option><option value="4">Doubles croches</option></select></div>
           <label class="row sw"><span>Accent sur le premier temps</span><input type="checkbox" id="tmeta"></label>
           <label class="row sw"><span>Métronome seul (musique coupée)</span><input type="checkbox" id="tmetseul"></label>
         </div>
         <label class="row sw"><span>Repère lumineux sur les temps</span><input type="checkbox" id="tmetf"></label>
-        <div class="row"><span>Décompte</span><div class="seg" id="tcount" role="group" aria-label="Décompte avant la lecture"><button type="button" data-v2="0">Non</button><button type="button" data-v2="1">1 mesure</button><button type="button" data-v2="2">2 mesures</button></div></div>
+        <div class="row"><span>Décompte</span><select class="sel" id="tcount" aria-label="Décompte avant la lecture"><option value="0">Non</option><option value="1">1 mesure</option><option value="2">2 mesures</option></select></div>
         <label class="row sw"><span>Entraînement : accélérer petit à petit</span><input type="checkbox" id="ttr"></label>
         <div class="subset" id="trbox" hidden>
           <label class="row" for="ttra"><span>Départ</span><input type="range" id="ttra" min="0.4" max="1.2" step="0.05"><b class="val" id="ttrav"></b></label>
           <label class="row" for="ttrz"><span>Objectif</span><input type="range" id="ttrz" min="0.5" max="1.3" step="0.05"><b class="val" id="ttrzv"></b></label>
-          <div class="row"><span>Palier</span><div class="seg" id="ttrs" role="group" aria-label="Palier"><button type="button" data-v2="0.02">+2 %</button><button type="button" data-v2="0.05">+5 %</button><button type="button" data-v2="0.1">+10 %</button></div></div>
-          <div class="row"><span>Tous les</span><div class="seg" id="ttrn" role="group" aria-label="Nombre de répétitions par palier"><button type="button" data-v2="1">1 tour</button><button type="button" data-v2="2">2 tours</button><button type="button" data-v2="4">4 tours</button></div></div>
+          <div class="row"><span>Palier</span><select class="sel" id="ttrs" aria-label="Palier"><option value="0.02">+2 %</option><option value="0.05">+5 %</option><option value="0.1">+10 %</option></select></div>
+          <div class="row"><span>Tous les</span><select class="sel" id="ttrn" aria-label="Nombre de répétitions par palier"><option value="1">1 tour</option><option value="2">2 tours</option><option value="4">4 tours</option></select></div>
         </div>
       </div>
     </div>
