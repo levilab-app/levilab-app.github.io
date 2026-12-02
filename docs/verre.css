@@ -184,7 +184,6 @@ input[type=range]{accent-color:var(--acc)}
 @media (prefers-color-scheme:dark){.scrim,.sheet{background:rgba(0,0,0,.45)}}
 .sheet form,.sheet .box{border-radius:var(--r3)}
 .loading{background:color-mix(in srgb,var(--bg) 55%,transparent);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
-.loading>*{background:none;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
 .bigok{background:var(--g3);-webkit-backdrop-filter:blur(var(--blur)) saturate(var(--sat));backdrop-filter:blur(var(--blur)) saturate(var(--sat));box-shadow:inset 0 0 0 .5px var(--gl),var(--gsh);border-radius:var(--r3)}
 
 /* ---------- réglages de lecture en tuiles, comme le Centre de contrôle ---------- */
@@ -337,6 +336,85 @@ input[type=range]{accent-color:var(--acc)}
 .ed-sug .pick{background:color-mix(in srgb,var(--warnc) 18%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--warnc) 55%,transparent)}
 .ed-pend{border:0;border-radius:18px;background:var(--accbg);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--acc) 50%,transparent)}
 .ed-hd h3{font-family:var(--fc);letter-spacing:-.02em}
-/* listes déroulantes : Chrome peint la liste ouverte avec le fond du menu ; en verre ce fond est translucide, la liste sortait blanche en sombre */
+/* ---------- listes déroulantes ----------
+   Liste native (Safari, Firefox, anciens Chrome) : fond opaque des choix, sinon la liste sortait blanche en sombre.
+   Chrome récent : vraie liste en verre (appearance:base-select), coche cobalt, ouverture à ressort. */
 select option,select optgroup{background-color:#fff;color:#14181d}
 @media (prefers-color-scheme:dark){select option,select optgroup{background-color:#1d212b;color:#f3f5fa}}
+@supports (appearance:base-select){
+  select:not(#_),::picker(select){-webkit-appearance:base-select;appearance:base-select} /* :not(#_) : passe devant .sel{appearance:none} */
+  select:not(#_){display:inline-flex;align-items:center;gap:8px;background-image:none!important;overflow:hidden;white-space:nowrap;padding-right:14px}
+  select>button{all:unset;display:block;flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:start}
+  select>button selectedcontent{display:inline}
+  select::picker-icon{content:"";flex:none;width:11px;height:7px;flex:none;background:currentColor;opacity:.55;
+    -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat center/contain;
+    mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat center/contain;
+    transition:rotate .35s var(--spring-pop)}
+  .tp-more .tpg>.row:has(>.sel)>.sel:not(#_){padding-right:2px}
+  select:open{box-shadow:inset 0 0 0 1.5px var(--acc),0 0 0 4px var(--accbg)}
+  select:open::picker-icon{rotate:180deg;opacity:.9}
+  ::picker(select){border:0;border-radius:18px;padding:6px;margin-block:6px;min-width:max(anchor-size(width),180px);max-height:min(62vh,440px);overflow-y:auto;overscroll-behavior:contain;
+    color:var(--ink);background:var(--g3);-webkit-backdrop-filter:blur(30px) saturate(var(--sat));backdrop-filter:blur(30px) saturate(var(--sat));
+    box-shadow:inset 0 0 0 .5px var(--gl),inset 0 1px 0 var(--hi),0 2px 6px rgba(0,0,0,.08),0 18px 48px -12px rgba(0,0,0,.35);
+    scrollbar-width:thin;transform-origin:50% 0;
+    opacity:0;scale:.92;translate:0 -6px;
+    transition:opacity .18s ease,scale .42s var(--spring-pop),translate .42s var(--spring-pop),display .42s allow-discrete,overlay .42s allow-discrete}
+  select:open::picker(select){opacity:1;scale:1;translate:0}
+  @starting-style{select:open::picker(select){opacity:0;scale:.92;translate:0 -6px}}
+  select option{display:flex;align-items:center;gap:10px;min-height:40px;padding:0 14px 0 10px;border-radius:11px;background:none;color:var(--ink);
+    font:inherit;font-family:var(--f);font-size:16px;font-weight:500;letter-spacing:-.01em;cursor:pointer;transition:background-color .12s,color .12s}
+  select option::checkmark{content:"";flex:none;order:0;width:14px;height:11px;background:var(--acc);opacity:0;
+    -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 11'%3E%3Cpath d='M1.5 6l3.6 3.5L12.5 1.5' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat center/contain;
+    mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 11'%3E%3Cpath d='M1.5 6l3.6 3.5L12.5 1.5' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat center/contain}
+  select option:checked{font-weight:650}
+  select option:checked::checkmark{opacity:1}
+  select option:is(:hover,:focus-visible){background:var(--acc);color:#fff;outline:0}
+  select option:is(:hover,:focus-visible)::checkmark{background:#fff}
+  select option:disabled{opacity:.4;background:none;color:var(--ink)}
+  select option+option{margin-top:1px}
+  [data-device=phone] select option{min-height:46px;font-size:17px}
+  [data-rm="1"] ::picker(select){transition:none}
+  [data-rm="2"] ::picker(select){scale:1;translate:0;transition:opacity .2s ease,display .2s allow-discrete,overlay .2s allow-discrete}
+  @starting-style{[data-rm="2"] select:open::picker(select){scale:1;translate:0}}
+}
+/* ---------- chargements ---------- */
+.vh{position:absolute!important;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+/* indicateur à rayons (12 rayons qui tournent par crans, la traîne s'efface) */
+.iaspin,.spin{border:0!important;border-radius:0;background:currentColor;color:var(--mute);-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='10.9' y='1.5' width='2.2' height='6.2' rx='1.1' opacity='0.23' transform='rotate(0 12 12)'/%3E%3Crect x='10.9' y='1.5' width='2.2' height='6.2' rx='1.1' opacity='0.30' transform='rotate(30 12 12)'/%3E%3Crect x='10.9' y='1.5' width='2.2' height='6.2' rx='1.1' opacity='0.37' transform='rotate(60 12 12)'/%3E%3Crect x='10.9' y='1.5' width='2.2' height='6.2' rx='1.1' opacity='0.44' transform='rotate(90 12 12)'/%3E%3Crect x='10.9' y='1.5' width='2.2' height='6.2' rx='1.1' opacity='0.51' transform='rotate(120 12 12)'/%3E%3Crect x='10.9' y='1.5' width='2.2' height='6.2' rx='1.1' opacity='0.58' transform='rotate(150 12 12)'/%3E%3Crect x='10.9' y='1.5' width='2.2' height='6.2' rx='1.1' opacity='0.65' transform='rotate(180 12 12)'/%3E%3Crect x='10.9' y='1.5' width='2.2' height='6.2' rx='1.1' opacity='0.72' transform='rotate(210 12 12)'/%3E%3Crect x='10.9' y='1.5' width='2.2' height='6.2' rx='1.1' opacity='0.79' transform='rotate(240 12 12)'/%3E%3Crect x='10.9' y='1.5' width='2.2' height='6.2' rx='1.1' opacity='0.86' transform='rotate(270 12 12)'/%3E%3Crect x='10.9' y='1.5' width='2.2' height='6.2' rx='1.1' opacity='0.93' transform='rotate(300 12 12)'/%3E%3Crect x='10.9' y='1.5' width='2.2' height='6.2' rx='1.1' opacity='1.00' transform='rotate(330 12 12)'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='10.9' y='1.5' width='2.2' height='6.2' rx='1.1' opacity='0.23' transform='rotate(0 12 12)'/%3E%3Crect x='10.9' y='1.5' width='2.2' height='6.2' rx='1.1' opacity='0.30' transform='rotate(30 12 12)'/%3E%3Crect x='10.9' y='1.5' width='2.2' height='6.2' rx='1.1' opacity='0.37' transform='rotate(60 12 12)'/%3E%3Crect x='10.9' y='1.5' width='2.2' height='6.2' rx='1.1' opacity='0.44' transform='rotate(90 12 12)'/%3E%3Crect x='10.9' y='1.5' width='2.2' height='6.2' rx='1.1' opacity='0.51' transform='rotate(120 12 12)'/%3E%3Crect x='10.9' y='1.5' width='2.2' height='6.2' rx='1.1' opacity='0.58' transform='rotate(150 12 12)'/%3E%3Crect x='10.9' y='1.5' width='2.2' height='6.2' rx='1.1' opacity='0.65' transform='rotate(180 12 12)'/%3E%3Crect x='10.9' y='1.5' width='2.2' height='6.2' rx='1.1' opacity='0.72' transform='rotate(210 12 12)'/%3E%3Crect x='10.9' y='1.5' width='2.2' height='6.2' rx='1.1' opacity='0.79' transform='rotate(240 12 12)'/%3E%3Crect x='10.9' y='1.5' width='2.2' height='6.2' rx='1.1' opacity='0.86' transform='rotate(270 12 12)'/%3E%3Crect x='10.9' y='1.5' width='2.2' height='6.2' rx='1.1' opacity='0.93' transform='rotate(300 12 12)'/%3E%3Crect x='10.9' y='1.5' width='2.2' height='6.2' rx='1.1' opacity='1.00' transform='rotate(330 12 12)'/%3E%3C/svg%3E") center/contain no-repeat;animation:sp 1s steps(12) infinite}
+.iahd .iaspin{color:var(--acc)}
+/* écran d'attente : carte de verre au centre, apparition retardée (rien ne clignote pour une attente courte) */
+.loading{gap:0}
+.loading>.lcard{display:flex;flex-direction:column;align-items:center;gap:14px;min-width:190px;max-width:min(320px,86vw);padding:26px 26px 22px;border-radius:26px;
+  background:var(--g3);font-size:15px;font-weight:600;letter-spacing:-.01em;line-height:1.35}
+.loading>.lcard .spin{width:34px;height:34px;color:var(--ink);opacity:.75}
+.loading:not([hidden]){animation:lvfade .22s ease .12s backwards}
+.loading:not([hidden])>.lcard{animation:lvcard .5s var(--spring-pop) .12s backwards}
+@keyframes lvcard{from{opacity:0;transform:scale(.86)}}
+[data-rm="2"] .loading:not([hidden])>.lcard{animation:lvfade .22s ease .12s backwards!important}
+/* bibliothèque : squelette des chants pendant le chargement, reflet qui passe */
+.songs.skel .song{cursor:default;pointer-events:none}
+.skel :is(.skey,.skt i,.sks){display:block;position:relative;overflow:hidden;background:color-mix(in srgb,var(--ink) 8%,transparent);box-shadow:none}
+.skel .skey{height:56px}
+.skel .skt{display:flex;flex-direction:column;gap:9px;min-width:0}
+.skel .skt i{height:14px;width:72%;border-radius:7px}
+.skel .skt i+i{height:11px;width:34%}
+.skel .sks{width:76px;height:24px;border-radius:999px}
+.skel .song:nth-child(3n) .skt i:first-child{width:56%}
+.skel .song:nth-child(3n+1) .skt i:first-child{width:84%}
+.skel :is(.skey,.skt i,.sks)::after{content:"";position:absolute;inset:0;transform:translateX(-100%);
+  background:linear-gradient(100deg,transparent 20%,color-mix(in srgb,var(--surf) 85%,transparent) 50%,transparent 80%);
+  animation:lvshim 1.5s ease-in-out infinite;animation-delay:calc(var(--i,0)*90ms)}
+@media (prefers-color-scheme:dark){.skel :is(.skey,.skt i,.sks)::after{background:linear-gradient(100deg,transparent 20%,rgba(255,255,255,.09) 50%,transparent 80%)}}
+@keyframes lvshim{60%,100%{transform:translateX(100%)}}
+[data-rm="2"] .skel :is(.skey,.skt i,.sks)::after{animation:none!important}
+[data-rm="2"] .skel .song{animation:lvbreath 1.6s ease-in-out infinite alternate!important}
+@keyframes lvbreath{to{opacity:.55}}
+/* barres d'avancement : dégradé cobalt et reflet sur l'étape en cours */
+.iaprog{gap:6px}
+.iaprog i{height:7px;border-radius:9px;background:color-mix(in srgb,var(--ink) 9%,transparent)}
+.iaprog i.ok{background:linear-gradient(90deg,var(--acc2),var(--acc))}
+.iaprog i.on{background:var(--accbg)}
+.iaprog i.on::after{border-radius:9px;background:linear-gradient(90deg,transparent,var(--acc) 55%,var(--acc2))}
+.pbar i{position:relative;overflow:hidden}
+.pbar i::after{content:"";position:absolute;inset:0;transform:translateX(-100%);background:linear-gradient(90deg,transparent,rgba(255,255,255,.45),transparent);animation:lvshim 1.6s ease-in-out infinite}
+[data-rm="2"] .pbar i::after{animation:none!important}

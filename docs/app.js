@@ -2947,7 +2947,9 @@ function renderLib() {
       ? `<div class="empty"><h2>Compte en attente</h2><p>Tu es connecté avec <b>${esc(K.email)}</b>, mais cette adresse n'est pas encore dans la liste des membres de LéviLab. Demande à l'administrateur de l'ajouter, puis touche « Réessayer ».</p><div class="acts" style="justify-content:center"><button type="button" class="btn pri" data-lib="reload">Réessayer</button><button type="button" class="btn" data-lib="logout">Changer de compte</button></div></div>`
       : LIBERR === 'nodb'
       ? `<div class="empty"><h2>Bibliothèque injoignable</h2><p>La bibliothèque n'a pas répondu. Vérifie ta connexion, puis réessaie. Tu peux quand même importer un audio et le travailler.</p><div class="acts" style="justify-content:center"><button type="button" class="btn pri" data-lib="retry">Réessayer</button><a class="btn" href="#importer">Importer un audio</a></div></div>`
-      : `<div class="empty"><h2>Chargement de la bibliothèque…</h2><p>${LIBERR === 'slow' ? 'La bibliothèque met du temps à répondre. Vérifie ta connexion.' : 'Un instant.'}</p></div>`;
+      : LIBERR === 'slow'
+      ? `<div class="empty"><h2>Chargement de la bibliothèque…</h2><p>La bibliothèque met du temps à répondre. Vérifie ta connexion.</p></div>`
+      : `<div class="songs skel" role="status"><span class="vh">Chargement de la bibliothèque…</span>${[0, 1, 2, 3, 4].map(i => `<div class="song" aria-hidden="true" style="--i:${i}"><span class="skey"></span><span class="skt"><i></i><i></i></span><span class="sks"></span></div>`).join('')}</div>`;
     return;
   }
   const q = norm(LF.q);

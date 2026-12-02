@@ -47,6 +47,23 @@
     document.addEventListener('change', fillAll, true);
   }
 
+  /* ---------- listes déroulantes en verre (Chrome récent) ----------
+     La valeur choisie est montrée dans <button><selectedcontent> : c'est ce qui permet de couper un nom long par « … »
+     au lieu de le laisser passer sous la flèche. app.js réécrit parfois les choix d'une liste : on remet le bouton. */
+  if (window.CSS && CSS.supports('appearance', 'base-select')) {
+    const dress = sel => {
+      if (sel.querySelector(':scope>button')) return;
+      const b = document.createElement('button'); b.appendChild(document.createElement('selectedcontent')); sel.prepend(b);
+    };
+    $$('select').forEach(dress);
+    new MutationObserver(ms => {
+      for (const m of ms) {
+        if (m.target.tagName === 'SELECT') { dress(m.target); continue; }
+        for (const n of m.addedNodes) if (n.nodeType === 1) { if (n.tagName === 'SELECT') dress(n); else if (n.firstElementChild) for (const x of n.getElementsByTagName('select')) dress(x); }
+      }
+    }).observe(document.body, { childList: true, subtree: true });
+  }
+
   /* ---------- lecteur flottant : la place qu'il prend, pour que la grille ne passe pas dessous à la fin ---------- */
   const tp = $('.transport'), sb = $('#sbody');
   if (tp && sb && window.ResizeObserver) new ResizeObserver(() => root.style.setProperty('--tph', Math.ceil(tp.offsetHeight) + 'px')).observe(tp); // sur la page : app.js réécrit le style de #sbody
