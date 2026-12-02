@@ -132,19 +132,22 @@
     async removeMember(email) { chk(await sb.from('membres').delete().eq('email', email), 'Le retrait a échoué.'); },
 
     // ---- analyse IA (Modal) ----
-    async analyse(id, langue) {
-      if (!modalUrl) throw { u: "L'analyse IA n'est pas encore branchée (adresse Modal manquante dans config.js)." };
-      const s = await sb.auth.getSession(), tok = s.data && s.data.session && s.data.session.access_token;
-      if (!tok) throw { u: 'Connecte-toi pour lancer une analyse.' };
-      let r;
-      try {
-        r = await fetch(modalUrl + '/analyse', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok }, body: JSON.stringify({ chant: id, langue: langue || null }) });
-      } catch (e) { throw { u: "Le serveur d'analyse ne répond pas. Réessaie dans un instant." }; }
-      let j = {}; try { j = await r.json(); } catch (e) {}
-      if (!r.ok) throw { u: (j && typeof j.detail === 'string') ? j.detail : "Le serveur d'analyse a refusé la demande." };
-      return j;
-    }
+    analyse(id, langue) { return callModal('/analyse', { chant: id, langue: langue || null }); },
+    // piano et guitare séparés, à la demande (résultat rangé dans ia.detail)
+    separer(id) { return callModal('/separer', { chant: id }); }
   };
+  async function callModal(path, body) {
+    if (!modalUrl) throw { u: "L'analyse IA n'est pas encore branchée (adresse Modal manquante dans config.js)." };
+    const s = await sb.auth.getSession(), tok = s.data && s.data.session && s.data.session.access_token;
+    if (!tok) throw { u: 'Connecte-toi pour lancer une analyse.' };
+    let r;
+    try {
+      r = await fetch(modalUrl + path, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok }, body: JSON.stringify(body) });
+    } catch (e) { throw { u: "Le serveur d'analyse ne répond pas. Réessaie dans un instant." }; }
+    let j = {}; try { j = await r.json(); } catch (e) {}
+    if (!r.ok) throw { u: (j && typeof j.detail === 'string') ? j.detail : r.status === 404 ? "Le serveur d'analyse n'a pas encore cette fonction : il doit être mis à jour." : "Le serveur d'analyse a refusé la demande." };
+    return j;
+  }
   if (!ready) setTimeout(() => { state.known = true; emit(); }, 0);
   window.LV = LV;
 })();

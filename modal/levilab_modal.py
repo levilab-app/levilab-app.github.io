@@ -3,11 +3,14 @@
 #   Séparation des pistes (Demucs htdemucs) + temps (Beat This) + accords (lv-chordia) + paroles (Whisper turbo) sur carte graphique T4.
 #   Le site envoie seulement l'identifiant du chant ; ce service télécharge l'audio depuis Supabase,
 #   l'analyse, dépose les pistes « voix » et « musique » dans le stockage et écrit les paroles dans la base.
+#   À la demande (/separer) : piano et guitare séparés (BS-RoFormer SW, serveur à part), rangés dans ia.detail.
 #
 #   Mise en ligne (depuis le dossier qui contient ce fichier) :
 #       py -m modal deploy levilab_modal.py
 #   Essai sur un fichier de ton PC, sans toucher à la base :
 #       py -m modal run levilab_modal.py --fichier chant.mp3
+#   Essai du piano et de la guitare sur un fichier du PC (≈ 1 centime) :
+#       py -m modal run levilab_modal.py::essai_detail --fichier chant.mp3 --pistes dossier
 #
 #   Il faut d'abord créer dans Modal le secret « levilab-supabase » avec deux valeurs :
 #       SUPABASE_URL          https://xxxx.supabase.co
@@ -21,6 +24,14 @@ import time
 import modal
 
 VERSION = "ia-1.4"
+# piano et guitare : BS-RoFormer SW (6 pistes, nettement meilleur que htdemucs_6s, jugé « synthétique » par Kensley).
+# Poids sans licence déclarée et d'origine floue : choix de Kensley le 02/12/2026 pour un usage personnel.
+# À remplacer si l'appli devient publique ou commerciale. Serveur à part : l'analyse IA n'en dépend pas.
+DETAIL_VERSION = "detail-2.0"
+MODELE_DETAIL = "bs-roformer-sw"
+# code MIT, version figée (lue le 02/12/2026) ; il vérifie l'empreinte sha256 des poids qu'il télécharge
+BSR = "bs-roformer-infer @ git+https://github.com/openmirlab/bs-roformer-infer.git@e3ad851fb24333ae36ae4bfd5ec327dbbf764bea"
+BSR_DIR = "/modeles/bsr"
 T4_PAR_SECONDE = 0.000164  # tarif Modal d'une T4, en dollars par seconde
 QUOTA_JOUR = int(os.environ.get("LEVILAB_QUOTA_JOUR", "30"))  # analyses par personne et par 24 h
 QUOTA_JOUR_ADMIN = 150
@@ -72,6 +83,19 @@ gpu_image = (
     .add_local_python_source("grille")
 )
 
+def _telecharger_bsr():
+    from bs_roformer import DEFAULT_MODEL, ensure_model_assets
+
+    ensure_model_assets(DEFAULT_MODEL, models_dir=BSR_DIR)
+
+
+detail_image = (
+    modal.Image.debian_slim(python_version="3.11")
+    .apt_install("ffmpeg", "git")
+    .pip_install("torch==2.13.0", BSR, "httpx==0.27.2")
+    .run_function(_telecharger_bsr)
+)
+
 web_image = modal.Image.debian_slim(python_version="3.11").pip_install("fastapi[standard]==0.115.6", "httpx==0.27.2")
 
 
@@ -97,6 +121,60 @@ def _maj_ia(chant_id: str, ia: dict):
         timeout=30,
     )
     r.raise_for_status()
+
+
+def _lire_ia(chant_id: str):
+    import httpx
+
+    url, h = _sb()
+    r = httpx.get(f"{url}/rest/v1/chants", params={"id": f"eq.{chant_id}", "select": "ia"}, headers=h, timeout=30)
+    r.raise_for_status()
+    rows = r.json()
+    return (rows[0].get("ia") or {}) if rows else None
+
+
+def _maj_detail(chant_id: str, detail: dict):
+    """Écrit ia.detail sans toucher au reste de ia (le site interdit qu'une analyse complète tourne en même temps)."""
+    ia = _lire_ia(chant_id)
+    if ia is None:
+        return False
+    ia = dict(ia)
+    ia["detail"] = detail
+    _maj_ia(chant_id, ia)
+    return True
+
+
+def _empreinte(audio: bytes) -> str:
+    import hashlib
+
+    return hashlib.sha256(audio).hexdigest()[:32]
+
+
+def _detail_garde(ancien, empreinte=None):
+    """Le piano et la guitare d'une séparation précédente, gardés tant que l'audio du chant n'a pas changé."""
+    d = (ancien or {}).get("detail") if isinstance(ancien, dict) else None
+    if not isinstance(d, dict) or d.get("etat") != "fini" or not isinstance(d.get("pistes"), dict):
+        return None
+    if empreinte is not None and d.get("empreinte") != empreinte:
+        return None
+    return d
+
+
+def _en_cours(x, maintenant_ms):
+    return isinstance(x, dict) and x.get("etat") in ("en_attente", "en_cours") and maintenant_ms - (x.get("debut") or 0) < 15 * 60 * 1000
+
+
+def _encoder(pcm, canaux, debit, nom):
+    """Piste compressée en AAC (.m4a), lisible sur tous les navigateurs, iPhone compris."""
+    import subprocess
+
+    chemin = f"/tmp/{nom}.m4a"
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", "44100", "-ac", str(canaux), "-i", "-",
+         "-c:a", "aac", "-b:a", debit, "-movflags", "+faststart", chemin],
+        input=pcm, check=True,
+    )
+    return pathlib.Path(chemin).read_bytes()
 
 
 def _maj_journal(analyse_id, statut: str, secondes=None):
@@ -384,15 +462,7 @@ class Analyseur:
 
         # pistes compressées en AAC (.m4a), lisibles sur tous les navigateurs, iPhone compris
         t1 = time.time()
-
-        def encoder(pcm, canaux, debit, nom):
-            chemin = f"/tmp/{nom}.m4a"
-            subprocess.run(
-                ["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", "44100", "-ac", str(canaux), "-i", "-",
-                 "-c:a", "aac", "-b:a", debit, "-movflags", "+faststart", chemin],
-                input=pcm, check=True,
-            )
-            return pathlib.Path(chemin).read_bytes()
+        encoder = _encoder
 
         voix_mono = voix_st.mean(0).numpy().astype(np.float32)
         a_encoder = {
@@ -462,6 +532,12 @@ class Analyseur:
         debut = time.time()
         url, h = _sb()
         ia = {"etat": "en_cours", "etape": "telechargement", "version": VERSION, "debut": int(debut * 1000)}
+        try:  # piano et guitare déjà séparés : on les garde pendant l'analyse (vérifiés plus bas sur l'audio)
+            garde = _detail_garde(_lire_ia(chant_id))
+        except Exception:
+            garde = None
+        if garde:
+            ia["detail"] = garde
 
         def etape(e):
             ia["etape"] = e
@@ -474,6 +550,11 @@ class Analyseur:
             etape("telechargement")
             r = httpx.get(f"{url}/storage/v1/object/audio/{audio_path}", headers=h, timeout=120)
             r.raise_for_status()
+            garde = _detail_garde({"detail": garde}, _empreinte(r.content))
+            if garde:
+                ia["detail"] = garde
+            else:
+                ia.pop("detail", None)
             res = self._analyser(r.content, langue, etape)
 
             etape("envoi")
@@ -490,7 +571,7 @@ class Analyseur:
                 chemins[nom] = chemin
 
             secondes = time.time() - debut
-            _maj_ia(chant_id, {
+            fin = {
                 "etat": "fini",
                 "version": VERSION,
                 "pistes": chemins,
@@ -501,13 +582,19 @@ class Analyseur:
                 "secondes": round(secondes, 1),
                 "cout_centimes": round(secondes * T4_PAR_SECONDE * 100, 2),
                 "fini": int(time.time() * 1000),
-            })
+            }
+            if garde:
+                fin["detail"] = garde
+            _maj_ia(chant_id, fin)
             _maj_journal(analyse_id, "fini", secondes)
         except Exception as e:  # on remonte une erreur lisible au site
             msg = str(e) if isinstance(e, ValueError) else "L'analyse a échoué sur le serveur."
             print("ERREUR", chant_id, repr(e))
             try:
-                _maj_ia(chant_id, {"etat": "erreur", "message": msg, "version": VERSION, "fini": int(time.time() * 1000)})
+                err = {"etat": "erreur", "message": msg, "version": VERSION, "fini": int(time.time() * 1000)}
+                if ia.get("detail"):
+                    err["detail"] = ia["detail"]
+                _maj_ia(chant_id, err)
             finally:
                 _maj_journal(analyse_id, "erreur", time.time() - debut)
 
@@ -561,6 +648,152 @@ class Analyseur:
 # ---------------------------------------------------------------------------
 #  La porte d'entrée appelée par le site (petit serveur sans carte graphique)
 # ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+#  Piano et guitare, à la demande : serveur à part (son propre modèle, sa propre installation)
+# ---------------------------------------------------------------------------
+@app.cls(image=detail_image, gpu="T4", secrets=[secret], timeout=900, scaledown_window=60, max_containers=2)
+class Separateur:
+    @modal.enter()
+    def charger(self):
+        import torch
+        import yaml
+        from bs_roformer import DEFAULT_MODEL, ensure_model_assets, get_model_from_config
+        from bs_roformer.inference import SafeLoaderWithTuple
+        from bs_roformer.utils import load_checkpoint_state
+        from ml_collections import ConfigDict
+
+        t0 = time.time()
+        ckpt, cfg = ensure_model_assets(DEFAULT_MODEL, models_dir=BSR_DIR, download_missing=False)
+        with open(cfg) as f:
+            self.config = ConfigDict(yaml.load(f, Loader=SafeLoaderWithTuple))
+        modele = get_model_from_config("bs_roformer", self.config)
+        modele.load_state_dict(load_checkpoint_state(ckpt, map_location="cpu"))  # torch.load sûr (poids seulement)
+        self.modele = modele.cuda().eval()
+        torch.backends.cudnn.benchmark = True
+        self.chargement = time.time() - t0
+
+    # ---------------- piano et guitare, à la demande ----------------
+    def _separer_detail(self, audio: bytes):
+        import subprocess
+        from concurrent.futures import ThreadPoolExecutor
+
+        import numpy as np
+        import torch
+        from bs_roformer.utils import demix_track
+
+        t, t0 = {}, time.time()
+        with open("/tmp/entree_detail", "wb") as f:
+            f.write(audio)
+        brut = subprocess.run(
+            ["ffmpeg", "-v", "error", "-i", "/tmp/entree_detail", "-f", "f32le", "-ac", "2", "-ar", "44100", "-"],
+            capture_output=True, check=True,
+        ).stdout
+        wav = torch.from_numpy(np.frombuffer(brut, dtype=np.float32).copy().reshape(-1, 2).T)
+        duree = wav.shape[1] / 44100
+        if duree < 5:
+            raise ValueError("Audio trop court.")
+        if duree > 15 * 60:
+            raise ValueError("Audio trop long (15 minutes maximum).")
+
+        t1 = time.time()
+        ref = wav.mean(0)
+        out, _ = demix_track(self.config, self.modele, wav, "cuda")  # morceaux de 13 s, chevauchés, sans hasard
+        torch.cuda.synchronize()
+        t["separation"] = time.time() - t1
+
+        t1 = time.time()
+        mono = {n: np.ascontiguousarray(out[n].mean(0), dtype=np.float32) for n in ("piano", "guitar", "other")}
+        rms = lambda x: float(np.sqrt(np.mean(x.astype(np.float64) ** 2)) + 1e-12)
+        ref_rms = rms(ref.numpy())
+        # part de chaque instrument dans le chant : sert au site à dire « peu ou pas de piano entendu »
+        part = {k: round(min(1.0, rms(mono[src]) / ref_rms), 3) for k, src in (("piano", "piano"), ("guitare", "guitar"), ("reste", "other"))}
+        a_encoder = {"piano": (mono["piano"].tobytes(), 1, "64k"), "guitare": (mono["guitar"].tobytes(), 1, "64k"), "reste": (mono["other"].tobytes(), 1, "48k")}
+        with ThreadPoolExecutor(3) as ex:
+            taches = {nom: ex.submit(_encoder, *v, nom) for nom, v in a_encoder.items()}
+            pistes = {nom: f.result() for nom, f in taches.items()}
+        t["pistes"] = time.time() - t1
+        t["total"] = time.time() - t0
+        return {"duree": duree, "pistes": pistes, "part": part, "t": t}
+
+    @modal.method()
+    def separer(self, chant_id: str, owner: str, audio_path: str, analyse_id=None):
+        import httpx
+
+        debut = time.time()
+        url, h = _sb()
+        d = {"etat": "en_cours", "etape": "telechargement", "version": DETAIL_VERSION, "modele": MODELE_DETAIL, "debut": int(debut * 1000)}
+
+        def etape(e):
+            d["etape"] = e
+            try:
+                _maj_detail(chant_id, d)
+            except Exception:
+                pass
+
+        try:
+            etape("telechargement")
+            r = httpx.get(f"{url}/storage/v1/object/audio/{audio_path}", headers=h, timeout=120)
+            r.raise_for_status()
+            etape("separation")
+            res = self._separer_detail(r.content)
+
+            etape("envoi")
+            chemins = {}
+            for nom, data in res["pistes"].items():
+                chemin = f"{owner}/{chant_id}/{nom}.m4a"
+                up = httpx.post(
+                    f"{url}/storage/v1/object/audio/{chemin}",
+                    headers={**h, "Content-Type": "audio/mp4", "x-upsert": "true", "Cache-Control": "3600"},
+                    content=data,
+                    timeout=120,
+                )
+                up.raise_for_status()
+                chemins[nom] = chemin
+
+            secondes = time.time() - debut
+            _maj_detail(chant_id, {
+                "etat": "fini",
+                "version": DETAIL_VERSION,
+                "modele": MODELE_DETAIL,
+                "pistes": chemins,
+                "part": res["part"],
+                "empreinte": _empreinte(r.content),
+                "secondes": round(secondes, 1),
+                "cout_centimes": round(secondes * T4_PAR_SECONDE * 100, 2),
+                "fini": int(time.time() * 1000),
+            })
+            _maj_journal(analyse_id, "fini", secondes)
+        except Exception as e:
+            msg = str(e) if isinstance(e, ValueError) else "La séparation du piano et de la guitare a échoué sur le serveur."
+            print("ERREUR détail", chant_id, repr(e))
+            try:
+                _maj_detail(chant_id, {"etat": "erreur", "message": msg, "version": DETAIL_VERSION, "fini": int(time.time() * 1000)})
+            finally:
+                _maj_journal(analyse_id, "erreur", time.time() - debut)
+
+    @modal.method()
+    def tester_detail(self, audio: bytes = None, rendre_pistes=False, titre=None):
+        """Essai sans rien écrire : un fichier du PC, ou un chant de la bibliothèque trouvé par son titre (lecture seule)."""
+        if titre:
+            import httpx
+
+            url, h = _sb()
+            r = httpx.get(f"{url}/rest/v1/chants", params={"select": "id,audio_path,detail->>title"}, headers=h, timeout=60)
+            r.raise_for_status()
+            vus = [c for c in r.json() if titre.lower() in (c.get("title") or "").lower() and c.get("audio_path")]
+            if len(vus) != 1:
+                raise ValueError(f"{len(vus)} chant(s) trouvé(s) pour « {titre} » : " + ", ".join(c.get("title") or "?" for c in vus))
+            a = httpx.get(f"{url}/storage/v1/object/audio/{vus[0]['audio_path']}", headers=h, timeout=120)
+            a.raise_for_status()
+            audio = a.content
+        res = self._separer_detail(audio)
+        res["tailles"] = {k: len(v) for k, v in res["pistes"].items()}
+        res["chargement"] = self.chargement
+        if not rendre_pistes:
+            res.pop("pistes")
+        return res
+
+
 @app.function(image=web_image, secrets=[secret], max_containers=1)
 @modal.concurrent(max_inputs=20)
 @modal.asgi_app()
@@ -601,60 +834,95 @@ def api():
     def sante():
         return {"ok": True, "version": VERSION}
 
+    def controler(c, url, h, jeton, chant_id):
+        """Connexion, membre, chant existant, propriétaire ou admin. Renvoie (uid, admin, chant)."""
+        if not jeton:
+            raise HTTPException(401, "Connecte-toi pour lancer une analyse.")
+        if not re.fullmatch(r"[A-Za-z0-9_-]{4,40}", chant_id):
+            raise HTTPException(400, "Chant inconnu.")
+        u = c.get(f"{url}/auth/v1/user", headers={"apikey": h["apikey"], "Authorization": f"Bearer {jeton}"})
+        if u.status_code != 200:
+            raise HTTPException(401, "Session expirée : reconnecte-toi.")
+        user = u.json()
+        uid, email = user["id"], (user.get("email") or "").lower()
+
+        m = c.get(f"{url}/rest/v1/membres", params={"email": f"eq.{email}", "select": "role"}, headers=h).json()
+        if not m:
+            raise HTTPException(403, "Ton compte n'est pas encore membre de LéviLab.")
+        admin = m[0]["role"] == "admin"
+
+        rows = c.get(f"{url}/rest/v1/chants", params={"id": f"eq.{chant_id}", "select": "id,owner,audio_path,ia"}, headers=h).json()
+        if not rows:
+            raise HTTPException(404, "Ce chant n'est pas dans la bibliothèque.")
+        chant = rows[0]
+        if chant["owner"] != uid and not admin:
+            raise HTTPException(403, "Seule la personne qui a ajouté ce chant peut lancer son analyse.")
+        if not chant.get("audio_path"):
+            raise HTTPException(400, "Ce chant n'a pas d'audio.")
+        return uid, admin, chant
+
+    def journal(c, url, h, uid, admin, chant_id):
+        """Quota sur 24 h (analyses et séparations comptent ensemble), puis ligne du journal."""
+        depuis = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
+        q = c.get(
+            f"{url}/rest/v1/analyses",
+            params={"user_id": f"eq.{uid}", "cree_le": f"gte.{depuis}", "select": "id"},
+            headers={**h, "Prefer": "count=exact", "Range": "0-0"},
+        )
+        deja = int((q.headers.get("content-range") or "*/0").split("/")[-1] or 0)
+        if deja >= (QUOTA_JOUR_ADMIN if admin else QUOTA_JOUR):
+            raise HTTPException(429, "Limite d'analyses atteinte pour aujourd'hui, réessaie demain.")
+
+        j = c.post(
+            f"{url}/rest/v1/analyses",
+            headers={**h, "Content-Type": "application/json", "Prefer": "return=representation"},
+            json={"user_id": uid, "chant_id": chant_id, "statut": "en_attente"},
+        )
+        j.raise_for_status()
+        return j.json()[0]["id"]
+
     @web.post("/analyse")
     def analyse(d: Demande, authorization: str = Header(default="")):
         url, h = _sb()
-        jeton = authorization.removeprefix("Bearer ").strip()
-        if not jeton:
-            raise HTTPException(401, "Connecte-toi pour lancer une analyse.")
-        if not re.fullmatch(r"[A-Za-z0-9_-]{4,40}", d.chant):
-            raise HTTPException(400, "Chant inconnu.")
         langue = d.langue if d.langue in ("fr", "en", "es", "ht", "pt", "de", "it") else None
-
         with httpx.Client(timeout=20) as c:
-            u = c.get(f"{url}/auth/v1/user", headers={"apikey": h["apikey"], "Authorization": f"Bearer {jeton}"})
-            if u.status_code != 200:
-                raise HTTPException(401, "Session expirée : reconnecte-toi.")
-            user = u.json()
-            uid, email = user["id"], (user.get("email") or "").lower()
-
-            m = c.get(f"{url}/rest/v1/membres", params={"email": f"eq.{email}", "select": "role"}, headers=h).json()
-            if not m:
-                raise HTTPException(403, "Ton compte n'est pas encore membre de LéviLab.")
-            admin = m[0]["role"] == "admin"
-
-            rows = c.get(f"{url}/rest/v1/chants", params={"id": f"eq.{d.chant}", "select": "id,owner,audio_path,ia"}, headers=h).json()
-            if not rows:
-                raise HTTPException(404, "Ce chant n'est pas dans la bibliothèque.")
-            chant = rows[0]
-            if chant["owner"] != uid and not admin:
-                raise HTTPException(403, "Seule la personne qui a ajouté ce chant peut lancer son analyse.")
-            if not chant.get("audio_path"):
-                raise HTTPException(400, "Ce chant n'a pas d'audio.")
-            ia = chant.get("ia") or {}
-            if ia.get("etat") in ("en_attente", "en_cours") and time.time() * 1000 - ia.get("debut", 0) < 15 * 60 * 1000:
+            uid, admin, chant = controler(c, url, h, authorization.removeprefix("Bearer ").strip(), d.chant)
+            ia, maintenant = chant.get("ia") or {}, time.time() * 1000
+            if _en_cours(ia, maintenant):
                 return {"ok": True, "deja": True}
+            if _en_cours(ia.get("detail"), maintenant):
+                raise HTTPException(409, "Le piano et la guitare sont en train d'être séparés : attends la fin (environ une minute).")
+            analyse_id = journal(c, url, h, uid, admin, d.chant)
 
-            depuis = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
-            q = c.get(
-                f"{url}/rest/v1/analyses",
-                params={"user_id": f"eq.{uid}", "cree_le": f"gte.{depuis}", "select": "id"},
-                headers={**h, "Prefer": "count=exact", "Range": "0-0"},
-            )
-            deja = int((q.headers.get("content-range") or "*/0").split("/")[-1] or 0)
-            if deja >= (QUOTA_JOUR_ADMIN if admin else QUOTA_JOUR):
-                raise HTTPException(429, "Limite d'analyses atteinte pour aujourd'hui, réessaie demain.")
-
-            j = c.post(
-                f"{url}/rest/v1/analyses",
-                headers={**h, "Content-Type": "application/json", "Prefer": "return=representation"},
-                json={"user_id": uid, "chant_id": d.chant, "statut": "en_attente"},
-            )
-            j.raise_for_status()
-            analyse_id = j.json()[0]["id"]
-
-        _maj_ia(d.chant, {"etat": "en_attente", "version": VERSION, "debut": int(time.time() * 1000)})
+        attente = {"etat": "en_attente", "version": VERSION, "debut": int(time.time() * 1000)}
+        garde = _detail_garde(ia)
+        if garde:  # vérifié sur l'audio par l'analyse elle-même
+            attente["detail"] = garde
+        _maj_ia(d.chant, attente)
         Analyseur().lancer.spawn(d.chant, chant["owner"], chant["audio_path"], analyse_id, langue)
+        return {"ok": True}
+
+    class DemandeDetail(BaseModel):
+        chant: str
+
+    @web.post("/separer")
+    def separer(d: DemandeDetail, authorization: str = Header(default="")):
+        url, h = _sb()
+        with httpx.Client(timeout=20) as c:
+            uid, admin, chant = controler(c, url, h, authorization.removeprefix("Bearer ").strip(), d.chant)
+            ia, maintenant = chant.get("ia") or {}, time.time() * 1000
+            if _en_cours(ia.get("detail"), maintenant):
+                return {"ok": True, "deja": True}
+            if _en_cours(ia, maintenant):
+                raise HTTPException(409, "L'analyse IA de ce chant est en cours : attends la fin, puis sépare le piano et la guitare.")
+            pistes = ia.get("pistes") if isinstance(ia.get("pistes"), dict) else {}
+            if ia.get("etat") != "fini" or not all(k in pistes for k in ("voix", "basse", "batterie")):
+                raise HTTPException(400, "Relance d'abord l'analyse IA de ce chant : il faut la voix, la basse et la batterie séparées.")
+            analyse_id = journal(c, url, h, uid, admin, d.chant)
+            ia = dict(ia)
+            ia["detail"] = {"etat": "en_attente", "version": DETAIL_VERSION, "debut": int(time.time() * 1000)}
+        _maj_ia(d.chant, ia)
+        Separateur().separer.spawn(d.chant, chant["owner"], chant["audio_path"], analyse_id)
         return {"ok": True}
 
     return web
@@ -688,6 +956,28 @@ def main(fichier: str = "chant.mp3", langue: str = "", fois: int = 2, pistes: st
             pareil = [l["t"] for l in r["lignes"]] == [l["t"] for l in precedent]
             print(f"\n  Paroles identiques à l'essai précédent : {'oui' if pareil else 'NON'}")
         precedent = r["lignes"]
+
+
+# Piano et guitare sur un fichier du PC, sans toucher à la base (≈ 1 centime) :
+#   py -m modal run levilab_modal.py::essai_detail --fichier chant.mp3 --pistes dossier
+#   ou sur un chant de la bibliothèque (lecture seule) : ... ::essai_detail --titre "You Say" --pistes dossier
+@app.local_entrypoint()
+def essai_detail(fichier: str = "chant.mp3", pistes: str = "", titre: str = ""):
+    data = None if titre else pathlib.Path(fichier).read_bytes()
+    t0 = time.time()
+    r = Separateur().tester_detail.remote(data, bool(pistes), titre or None)
+    fichier = titre or fichier
+    if pistes:
+        pathlib.Path(pistes).mkdir(parents=True, exist_ok=True)
+        for k, v in r["pistes"].items():
+            (pathlib.Path(pistes) / f"{k}.m4a").write_bytes(v)
+    print(f"Chant : {fichier} · {r['duree']:.0f} s")
+    print(f"  chargement du modèle (au démarrage du serveur) : {r['chargement']:.1f} s")
+    for k, v in r["t"].items():
+        print(f"  {k:12s} {v:6.1f} s")
+    print(f"  attente vue du PC : {time.time() - t0:.1f} s · coût ≈ {r['t']['total'] * T4_PAR_SECONDE * 100:.2f} centime(s) (hors démarrage)")
+    print("  part dans le chant : " + ", ".join(f"{k} {v * 100:.0f} %" for k, v in r["part"].items()))
+    print("  pistes : " + ", ".join(f"{k} {v / 1e6:.1f} Mo" for k, v in r["tailles"].items()))
 
 
 # Diagnostic d'un chant de la bibliothèque :

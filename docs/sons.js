@@ -1,4 +1,5 @@
-// LéviLab : sons fabriqués dans le navigateur (métronome et instruments). Aucun fichier à télécharger.
+// LéviLab : métronome fabriqué dans le navigateur ; instruments enregistrés (piano, guitare, basse) chargés note par note,
+// avec les sons fabriqués en secours tant qu'une note n'est pas arrivée (ou sans connexion).
 (function (root) {
   'use strict';
   let ctx = null, met = null, inst = null, noise = null;
@@ -22,6 +23,7 @@
     NB.clear();
     noise = new Float32Array(c.sampleRate); let s = 12345; for (let i = 0; i < noise.length; i++) { s = (Math.imul(s, 1103515245) + 12345) & 0x7fffffff; noise[i] = s / 0x3fffffff - 1; }
     Object.keys(CL).forEach(k => delete CL[k]);
+    SB.clear(); SQ.length = 0;
   }
   function buf(sec, fn) { const n = Math.ceil(sec * ctx.sampleRate), b = ctx.createBuffer(1, n, ctx.sampleRate), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = fn(i / ctx.sampleRate, i); return b; }
   const sin = (f, t) => Math.sin(2 * Math.PI * f * t), dec = (t, k) => Math.exp(-t / k), att = t => Math.min(1, t / 0.0008);
@@ -82,6 +84,40 @@
   }
   const GUI = { sec: 2.8, S: 0.3, br: 0.62, pick: 0.17, t60: f => 5.5 * Math.pow(196 / f, 0.35), body: [[104, 9, 1.6], [208, 8, 0.9], [410, 6, 0.35]] };
   const BAS = { sec: 2.6, S: 0.5, br: 0.2, pick: 0.24, t60: () => 3.2, sub: 0.5 };
+  /* ---------- instruments enregistrés : une note tous les 3 demi-tons, transposée de ±1,5 demi-ton au plus ----------
+     piano : Salamander Grand Piano (Yamaha C5, Alexander Holm, CC BY 3.0) ;
+     guitare acoustique et basse électrique : tonejs-instruments (Nicholaus Brosowsky, CC BY 3.0). Versions figées. */
+  const CDN = 'https://cdn.jsdelivr.net/gh/', rg = (a, b) => { const r = []; for (let m = a; m <= b; m += 3) r.push(m); return r; };
+  const SMP = {
+    piano: { u: CDN + 'Tonejs/audio@efd8296360f9526e379bfbe5c1698ff54d6a1d34/salamander/', r: rg(21, 108) },
+    guitare: { u: CDN + 'nbrosowsky/tonejs-instruments@622c2f1c32c8cfce4158ddc3eb26e518ddef37e5/samples/guitar-acoustic/', r: rg(40, 73) },
+    basse: { u: CDN + 'nbrosowsky/tonejs-instruments@622c2f1c32c8cfce4158ddc3eb26e518ddef37e5/samples/bass-electric/', r: rg(28, 61) },
+  };
+  const NN = ['C', 'Cs', 'D', 'Ds', 'E', 'F', 'Fs', 'G', 'Gs', 'A', 'As', 'B'], nm = m => NN[m % 12] + (Math.floor(m / 12) - 1);
+  const SB = new Map(), SQ = []; let real = true, nload = 0;
+  function nearest(i, m) { const r = SMP[i].r; let b = r[0]; for (const x of r) if (Math.abs(x - m) < Math.abs(b - m)) b = x; return b; }
+  function fetchSmp(i, r) { const k = i + r; if (SB.has(k)) return; SB.set(k, 'load'); SQ.push([i, r]); pump(); }
+  function pump() {
+    while (nload < 4 && SQ.length) {
+      const [i, r] = SQ.shift(), k = i + r, c = ctx; nload++;
+      fetch(SMP[i].u + nm(r) + '.mp3').then(x => { if (!x.ok) throw new Error(x.status); return x.arrayBuffer(); })
+        .then(a => new Promise((ok, ko) => c.decodeAudioData(a, ok, ko)))
+        .then(b => { if (c === ctx) SB.set(k, prep(b, r)); })
+        .catch(() => { if (c === ctx) SB.set(k, 'fail'); })
+        .then(() => { nload--; pump(); });
+    }
+  }
+  // début réel de la note (les MP3 commencent par un court silence) et volume ramené à celui des sons fabriqués
+  function prep(b, r) {
+    const ch = []; for (let q = 0; q < b.numberOfChannels; q++) ch.push(b.getChannelData(q));
+    const n = b.length, sr = b.sampleRate; let pk = 0; for (let i = 0; i < Math.min(n, sr); i++) for (const d of ch) pk = Math.max(pk, Math.abs(d[i]));
+    let o = 0; while (o < n && ch.every(d => Math.abs(d[o]) < pk * 0.02)) o++;
+    o = Math.max(0, o - Math.floor(0.002 * sr));
+    const k0 = Math.min(n, o + Math.floor(0.35 * sr)); let e = 0; for (let i = o; i < k0; i++) for (const d of ch) e += d[i] * d[i];
+    const rms = Math.sqrt(e / Math.max(1, (k0 - o) * ch.length));
+    return { b, r, o: o / sr, g: rms ? Math.min(8, 0.16 / rms) : 1 };
+  }
+  function smp(i, m) { if (!real || !SMP[i]) return null; const r = nearest(i, m), e = SB.get(i + r); if (!e) fetchSmp(i, r); return e && e.b ? e : null; }
   function note(inst_, m) {
     const k = inst_ + m; let b = NB.get(k); if (b) return b;
     const d = inst_ === 'piano' ? piano(m) : corde(m, inst_ === 'basse' ? BAS : GUI);
@@ -90,16 +126,19 @@
   // joue une note : instrument, hauteur MIDI, instant, durée, force 0-1, désaccord en centièmes ; muet = étouffé
   function play(inst_, m, t, dur, vel, cents, mute) {
     if (!ctx || !BUS[inst_]) return;
-    const s = ctx.createBufferSource(), g = ctx.createGain(), lp = ctx.createBiquadFilter();
-    s.buffer = note(inst_, m); s.playbackRate.value = Math.pow(2, (cents || 0) / 1200);
-    lp.type = 'lowpass'; lp.frequency.value = mute ? 900 : Math.min(11000, (inst_ === 'basse' ? 500 : 1600) + vel * (inst_ === 'basse' ? 2200 : 9000)); lp.Q.value = 0.3;
-    const pk = vel * ({ piano: 0.55, guitare: 0.5, basse: 0.9 })[inst_], rel = mute ? 0.05 : inst_ === 'piano' ? 0.28 : 0.16, d = mute ? 0.07 : Math.max(0.12, dur);
+    const s = ctx.createBufferSource(), g = ctx.createGain(), lp = ctx.createBiquadFilter(), S = smp(inst_, m);
+    s.buffer = S ? S.b : note(inst_, m); s.playbackRate.value = Math.pow(2, ((S ? m - S.r : 0) * 100 + (cents || 0)) / 1200);
+    // les vrais instruments ont déjà leur timbre : le filtre ne fait qu'adoucir les notes jouées doucement
+    lp.type = 'lowpass'; lp.frequency.value = mute ? 900 : S ? Math.min(18000, (inst_ === 'basse' ? 1500 : 3500) + vel * 14000) : Math.min(11000, (inst_ === 'basse' ? 500 : 1600) + vel * (inst_ === 'basse' ? 2200 : 9000)); lp.Q.value = 0.3;
+    const pk = vel * ({ piano: 0.55, guitare: 0.5, basse: 0.9 })[inst_] * (S ? S.g : 1), rel = mute ? 0.05 : inst_ === 'piano' ? 0.28 : 0.16, d = mute ? 0.07 : Math.max(0.12, dur);
     g.gain.setValueAtTime(pk, t); g.gain.setValueAtTime(pk, t + d); g.gain.setTargetAtTime(0, t + d, rel / 3);
-    s.connect(lp); lp.connect(g); g.connect(BUS[inst_].g); s.start(t); s.stop(t + d + rel * 2.2); s.lvG = g; keep(s, t);
+    s.connect(lp); lp.connect(g); g.connect(BUS[inst_].g); s.start(t, S ? S.o : 0); s.stop(t + d + rel * 2.2); s.lvG = g; keep(s, t);
   }
   // coupe doucement les notes qui sonnent (pause, saut) et oublie celles à venir
   function hush() { if (!ctx) return; const now = ctx.currentTime; cancel(); live.forEach(n => { if (n.lvG) { n.lvG.gain.cancelScheduledValues(now); n.lvG.gain.setTargetAtTime(0, now, 0.04); try { n.stop(now + 0.25); } catch (e) {} } }); }
   // annule tout ce qui est programmé et pas encore entendu
   function cancel() { if (!ctx) return; const now = ctx.currentTime; live.forEach(n => { if (n.lvAt > now + 0.005) { try { n.stop(); n.disconnect(); } catch (e) {} live.delete(n); } }); }
-  root.LVSon = { init, click, cancel, hush, play, warm(i, m) { if (ctx && !NB.has(i + m)) { note(i, m); return true; } return false; }, vol(i, v) { if (BUS[i]) { BUS[i].v = v * v * 1.5; if (BUS[i].g) BUS[i].g.gain.value = BUS[i].v; } }, metVol(v) { if (met) met.gain.value = v * v * 1.6; } };
+  root.LVSon = { init, click, cancel, hush, play, warm(i, m) { if (!ctx) return false; if (real && SMP[i]) { const e = SB.get(i + nearest(i, m)); if (!e) { fetchSmp(i, nearest(i, m)); return false; } if (e !== 'fail') return false; } if (!NB.has(i + m)) { note(i, m); return true; } return false; },
+    // vrais instruments (oui par défaut) ou sons fabriqués ; état du chargement pour l'écran
+    real(v) { real = !!v; }, loading() { return nload + SQ.length; }, vol(i, v) { if (BUS[i]) { BUS[i].v = v * v * 1.5; if (BUS[i].g) BUS[i].g.gain.value = BUS[i].v; } }, metVol(v) { if (met) met.gain.value = v * v * 1.6; } };
 })(typeof self !== 'undefined' ? self : globalThis);
