@@ -308,3 +308,31 @@ input[type=range]{accent-color:var(--acc)}
 .mxr input[type=range]::-moz-range-thumb{width:0;height:30px;border:0;opacity:0}
 .mxr input[type=range]::-moz-range-track{background:none}
 .mxl{height:3px;background:none}
+
+/* ---------- bibliothèque : grand titre, mini-lecteur « Reprendre », pages Ajouter et Academy ---------- */
+.lib-hd h1{font-size:34px;letter-spacing:-.028em}
+[data-device=phone] .lib-hd h1{font-size:34px}
+.resume{position:relative;gap:12px;min-height:58px;padding:0 10px 0 8px;border-radius:22px;background:var(--g2);-webkit-backdrop-filter:blur(var(--blur)) saturate(var(--sat));backdrop-filter:blur(var(--blur)) saturate(var(--sat));box-shadow:inset 0 0 0 .5px var(--gl),inset 0 1px 0 var(--hi),var(--gsh);transition:transform var(--ts) var(--spring-pop)}
+.resume::before{content:"";flex:none;width:42px;height:42px;border-radius:12px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 18V6l10-2v12'/%3E%3Ccircle cx='6.5' cy='18' r='2.5'/%3E%3Ccircle cx='16.5' cy='16' r='2.5'/%3E%3C/svg%3E") no-repeat center/22px,linear-gradient(150deg,var(--acc2),var(--acc));box-shadow:0 4px 10px -4px var(--acc)}
+.resume .mute{order:2;font-weight:600;color:var(--acc)}
+.resume b{order:1}
+.resume svg{order:3}
+.resume:active{transform:scale(.97);transition-duration:.12s}
+[data-device=phone] .resume{position:fixed;left:12px;right:12px;bottom:calc(84px + var(--safe));z-index:11;margin:0}
+[data-device=phone] #v-bibliotheque:has(.resume:not([hidden])){padding-bottom:calc(180px + var(--safe))}
+.facts div{border-top:.5px solid var(--line)}
+.facts{background:var(--surf);border-radius:var(--r3);padding:4px 20px;box-shadow:inset 0 0 0 .5px var(--line),var(--gsh)}
+.facts div:first-child{border-top:0}
+.steps li.on{color:var(--acc)}
+.pbar{height:7px;background:var(--surf2)}.pbar i{background:linear-gradient(90deg,var(--acc2),var(--acc));border-radius:9px;transition:width .4s var(--spring-soft)}
+.batch li{border-top:.5px solid var(--line)}
+.empty{background:var(--surf);border-radius:var(--r3);box-shadow:inset 0 0 0 .5px var(--line),var(--gsh)}
+.lmore select{border-radius:999px}
+#v-academy h1,#v-importer h1{font-size:34px}
+
+/* ---------- panneau de correction : touches en verre ---------- */
+.pick{border:0;border-radius:12px;background:var(--surf2);box-shadow:inset 0 0 0 .5px var(--line);font-family:var(--fc)}
+.pick.on{background:linear-gradient(180deg,var(--acc2),var(--acc));color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 4px 12px -4px var(--acc)}
+.ed-sug .pick{background:color-mix(in srgb,var(--warnc) 18%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--warnc) 55%,transparent)}
+.ed-pend{border:0;border-radius:18px;background:var(--accbg);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--acc) 50%,transparent)}
+.ed-hd h3{font-family:var(--fc);letter-spacing:-.02em}
