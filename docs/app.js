@@ -824,7 +824,7 @@ function updateNow(force) {
     $('#now').classList.toggle('nc', !c || c.q === 'N');
     const p = cparts(c);
     $('#nname').innerHTML = esc(p[0]) + (p[1] ? `<small>${esc(p[1])}</small>` : '');
-    if (!audio.paused) anim($('#nname'), [{ transform: 'translateY(.14em) scale(.94)', opacity: 0.25 }, { transform: 'none', opacity: 1 }], 200);
+    if (!audio.paused) anim($('#nname'), [{ transform: 'translateY(.14em) scale(.94)', opacity: 0.25 }, { transform: 'none', opacity: 1 }], 380, SPRING); // nouvel accord : il arrive avec un petit rebond
     $('#nsub').textContent = !c || c.q === 'N' ? "Pas d'accord" : PF.nota === 'deg' ? dsub(c) + ' en ' + keyLabel(keyAt(c.b)) : 'Degré ' + clab(c, 'deg');
     $('#nnotes').textContent = c && c.q !== 'N' ? 'Notes : ' + cpcs(c).map(pc => tone12(c, pc)).join(' · ') : '';
     renderInst(); markNowChord();
@@ -1601,7 +1601,7 @@ new ResizeObserver(tabLine).observe($('#stabs'));
 function setTab(t) {
   if (t === 'inst' && !isPhone()) t = 'grid';
   const old = $('#sbody').dataset.tab, ord = ['grid', 'lyr', 'inst', 'mix'], dir = Math.sign(ord.indexOf(t) - ord.indexOf(old));
-  if (dir) requestAnimationFrame(() => anim($(`#panes .p-${t}`), [{ transform: `translateX(${dir * 22}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], 200));
+  if (dir) requestAnimationFrame(() => anim($(`#panes .p-${t}`), [{ transform: `translateX(${dir * 28}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], 420, SPRING));
   $('#sbody').dataset.tab = t; tabLine(); $$('#stabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === t)));
   if (t !== 'grid' && SECM) secClose(true);
   if (t !== 'grid' && TL.sel >= 0) { pendDrop(true); TL.sel = -1; renderEditor(); TL.need = true; }

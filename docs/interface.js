@@ -135,7 +135,12 @@
   new MutationObserver(ms => { for (const m of ms) for (const n of m.addedNodes) if (n.classList && n.classList.contains('bigok')) play('done'); }).observe(document.body, { childList: true });
 
   /* ---------- apparition à ressort des panneaux ---------- */
-  function pop(el) { if (root.dataset.rm === '1') return; el.classList.remove('lvin'); void el.offsetWidth; el.classList.add('lvin'); setTimeout(() => el.classList.remove('lvin'), 600); }
+  function pop(el, cls) { cls = cls || 'lvin'; if (!el || root.dataset.rm === '1') return; el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); setTimeout(() => el.classList.remove(cls), 650); }
+  // changement de page (Chants, Ajouter, Studio, Academy)
+  $$('main>.view').forEach(v => new MutationObserver(() => { if (!v.hidden) pop(v.firstElementChild); }).observe(v, { attributes: true, attributeFilter: ['hidden'] }));
+  // fin d'une analyse : le bloc IA rebondit
+  const sia = $('#sia');
+  if (sia) { let was = ''; new MutationObserver(() => { const t = sia.textContent; if (/terminée|séparés|prêtes/i.test(t) && !/terminée|séparés|prêtes/i.test(was)) pop(sia, 'lvpop'); was = t; }).observe(sia, { childList: true, subtree: true }); }
 
   /* ---------- réglage « Sons de l'interface » ---------- */
   const ts1 = $('#tuis'), tv = $('#tuiv');
