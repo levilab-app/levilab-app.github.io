@@ -443,7 +443,7 @@ function renderHead() {
   b.hidden = !canWrite() || (!!W.id && !W.dirty); b.disabled = SAVING; b.textContent = SAVING ? 'Enregistrement…' : 'Enregistrer';
   if (!canWrite()) $('#sartist').textContent = 'Lecture seule · ' + (W.artist || "ajouté par quelqu'un d'autre");
   $('#resume').hidden = !W; $('#rtitle').textContent = (W.title || 'Sans titre') + (W.dirty ? ' · modifié' : '');
-  syncModeSw();
+  syncModeSw(); syncQuick();
 }
 function renderTools() {
   if (!W) return;
@@ -2353,6 +2353,23 @@ async function switchMode(m) {
   setMode(m); syncModeSw();
 }
 $('#smode').addEventListener('click', e => { const b = e.target.closest('[data-mode]'); if (b) switchMode(b.dataset.mode); });
+/* ---------- Travailler : rangée de gros réglages sous le lecteur (boucle, vitesse, tonalité, métronome) ----------
+   Ce sont des raccourcis : chacun pilote le vrai réglage (#bloop, #tspeed, #ttkey, #tmet), rien d'autre. */
+const QSPD = [0.5, 0.6, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1, 1.1, 1.2];
+function syncQuick() {
+  $('#qloop').setAttribute('aria-pressed', $('#bloop').getAttribute('aria-pressed') || 'false');
+  $('#qmet').setAttribute('aria-pressed', String(!!PF.met));
+  const v = Math.round(PF.speed * 100) / 100, list = QSPD.includes(v) ? QSPD : QSPD.concat(v).sort((a, b) => a - b);
+  setOpts($('#qspd'), optsHTML(list.map(x => [x, Math.round(x * 100) + ' %'])), v);
+  const k = $('#ttkey'); if (k) setOpts($('#qkey'), optsHTML(Array.from(k.options).map(o => [o.value, o.text.replace(' majeur', '').replace(' mineur', 'm').replace(' (origine)', ' · origine')])), k.value);
+}
+$('#qloop').addEventListener('click', () => { $('#bloop').click(); syncQuick(); });
+$('#qmet').addEventListener('click', () => { const m = $('#tmet'); m.checked = !m.checked; m.dispatchEvent(new Event('change', { bubbles: true })); syncQuick(); });
+$('#qspd').addEventListener('change', e => { const r = $('#tspeed'); r.value = e.target.value; r.dispatchEvent(new Event('input', { bubbles: true })); syncQuick(); });
+$('#qkey').addEventListener('change', e => { const k = $('#ttkey'); k.value = e.target.value; k.dispatchEvent(new Event('change', { bubbles: true })); syncQuick(); });
+new MutationObserver(syncQuick).observe($('#bloop'), { attributes: true, attributeFilter: ['aria-pressed'] });
+document.addEventListener('change', e => { if (e.target.closest && e.target.closest('#tpmore,#ttkey')) syncQuick(); });
+document.addEventListener('input', e => { if (e.target.id === 'tspeed') syncQuick(); });
 $('#binfo').addEventListener('click', () => openInfos(false));
 function setMore(open) { $('#tpmore').classList.toggle('open', open); $('.transport').classList.toggle('raise', open); $('#bmore').setAttribute('aria-expanded', String(open)); syncScrim(); if (open) anim($('#tpmore'), [{ transform: isPhone() ? 'translateY(60px)' : 'translateY(12px)', opacity: 0 }, { transform: 'none', opacity: 1 }], 220); }
 function syncScrim() { $('#scrim').hidden = !(isPhone() && $('#tpmore').classList.contains('open')); }

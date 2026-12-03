@@ -498,3 +498,20 @@ body[data-mode=play] .gch button.db:not(.cur){background:var(--surf);box-shadow:
 .smode button[data-mode=play].on svg.i{color:var(--acc)}
 [data-device=phone] .smode button{padding:0 10px}
 [data-device=phone] .smode button:not(.on) span{display:none}
+/* ---------- Travailler : téléphone posé sur le pupitre (gros éléments, peu de boutons) ---------- */
+.tpq{display:none}
+body[data-mode=play] .tpq{display:flex;gap:8px;padding:2px 2px 0}
+.tpq .qb{flex:1 1 0;min-width:0;height:42px;min-height:42px;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:0 10px;border:0;border-radius:999px;font:650 14px var(--f);color:var(--ink);background:color-mix(in srgb,var(--ink) 7%,transparent);box-shadow:none;cursor:pointer;white-space:nowrap}
+.tpq select.qb:not(#_){padding:0 12px;justify-content:center}
+.tpq select.qb::picker-icon{display:none}
+.tpq .qb svg.i{width:18px;height:18px;stroke-width:2}
+.tpq #qloop[aria-pressed=true]{background:linear-gradient(160deg,#ffcc66,#d6921a);color:#2a1a00}
+.tpq #qmet[aria-pressed=true]{background:linear-gradient(160deg,var(--acc2),var(--acc));color:#fff}
+.tpq #qkey{flex:1.4 1 0}
+body[data-mode=play] #sinfo{display:none}
+body[data-mode=play] .now-ch b{font-size:64px}
+body[data-mode=play] .next b{font-size:30px}
+[data-device=phone] body[data-mode=play] .now-ch b,body[data-device=phone][data-mode=play] .now-ch b{font-size:64px}
+body[data-mode=play] .gch button{min-height:62px;font-size:22px}
+body[data-mode=play] .lyread{font-size:22px;line-height:1.35}
+body[data-mode=play] .lyread p.on{font-weight:650}
