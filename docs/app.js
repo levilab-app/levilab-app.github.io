@@ -1610,7 +1610,7 @@ function tabLine() { const b = $(`#stabs [data-tab="${$('#sbody').dataset.tab}"]
 new ResizeObserver(tabLine).observe($('#stabs'));
 function setTab(t) {
   if (t === 'inst' && !isPhone()) t = 'grid';
-  if (t === 'lyr' && sideOn()) t = 'grid';
+  if (t === 'lyr' && sideLyrOn()) t = 'grid';
   const old = $('#sbody').dataset.tab, ord = ['grid', 'lyr', 'inst', 'mix'], dir = Math.sign(ord.indexOf(t) - ord.indexOf(old));
   if (dir) requestAnimationFrame(() => anim($(`#panes .p-${t}`), [{ transform: `translateX(${dir * 28}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], 420, SPRING));
   $('#sbody').dataset.tab = t; tabLine(); $$('#stabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === t)));
@@ -1621,11 +1621,13 @@ function setTab(t) {
   $('#panes').scrollTop = 0;
   if (W) requestAnimationFrame(() => { if (t === 'inst' || !isPhone()) renderInst(); if (t === 'grid') { sizeTL(); GRID.cur = null; markGridBar(true); } });
 }
-// Travailler sur ordinateur : colonne de droite « Paroles | Instrument », sous l'accord en cours ; la grille garde toute la hauteur
-const sideOn = () => travail() && !isPhone();
-const sideLyr = () => sideOn() && PF.side !== 'inst';
+// Ordinateur : colonne de droite sous l'accord en cours, la grille garde toute la hauteur.
+// Travailler : « Paroles | Instrument » ; Modifier : l'instrument seul (les paroles ont leur onglet), caché pendant la correction d'un accord.
+const sideOn = () => !isPhone() && !!W;
+const sideLyrOn = () => sideOn() && travail();
+const sideLyr = () => sideLyrOn() && PF.side !== 'inst';
 function placeLyr() {
-  const p = $('.p-lyr'), on = sideOn(); if (!p) return;
+  const p = $('.p-lyr'), on = sideOn(), lyrIn = sideLyrOn(); if (!p) return;
   let box = $('#sidep');
   if (on && !box) {
     box = document.createElement('div'); box.id = 'sidep'; box.className = 'sidep';
@@ -1634,15 +1636,15 @@ function placeLyr() {
     $('#sbody').appendChild(box);
   }
   if (box) box.hidden = !on;
-  if (on && p.parentElement !== box) box.appendChild(p);
-  if (!on && p.parentElement !== $('#panes')) $('#panes .p-grid').after(p);
-  p.classList.toggle('side', on);
-  if (box) { box.dataset.st = PF.side === 'inst' ? 'inst' : 'lyr'; box.querySelectorAll('[data-st]').forEach(b => b.classList.toggle('on', b.dataset.st === box.dataset.st)); }
+  if (lyrIn && p.parentElement !== box) box.appendChild(p);
+  if (!lyrIn && p.parentElement !== $('#panes')) $('#panes .p-grid').after(p);
+  p.classList.toggle('side', lyrIn);
+  if (box) { box.dataset.st = lyrIn && PF.side !== 'inst' ? 'lyr' : 'inst'; box.classList.toggle('instonly', !lyrIn); box.querySelectorAll('[data-st]').forEach(b => b.classList.toggle('on', b.dataset.st === box.dataset.st)); }
   placeInst();
-  if (on && $('#sbody').dataset.tab === 'lyr') setTab('grid');
+  if (lyrIn && $('#sbody').dataset.tab === 'lyr') setTab('grid');
   $('#lyr').hidden = !(sideLyr() || $('#sbody').dataset.tab === 'lyr');
   if (!$('#lyr').hidden && W) renderLyrPanel();
-  if (on && PF.side === 'inst' && W) requestAnimationFrame(renderInst);
+  if (on && box && box.dataset.st === 'inst' && W) requestAnimationFrame(renderInst);
 }
 function placeInst() { const p = $('.p-inst'), to = isPhone() ? $('#panes') : sideOn() && $('#sidep') ? $('#sidep') : $('#aside'); if (p.parentElement !== to) to.appendChild(p); if (!isPhone() && $('#sbody').dataset.tab === 'inst') setTab('grid'); }
 $('#stabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) setTab(b.dataset.tab); });
