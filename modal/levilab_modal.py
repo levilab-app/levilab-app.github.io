@@ -628,14 +628,15 @@ class Analyseur:
                 propre = lambda x: _sans_boucle(re.sub(r"\s+", " ", x or "").strip()) or ""
                 groupes = _groupes(phrases) if creole_mode == "groupes" else [[p] for p in phrases]
                 t1b = time.time()
-                c = Creole().transcrire.remote(v16.tobytes(), phrases + [[g[0][0], g[-1][1]] for g in groupes if len(g) > 1])
+                # (ne pas appeler ces variables « g » : g contient la grille d'accords, une boucle l'écrasait en créole)
+                c = Creole().transcrire.remote(v16.tobytes(), phrases + [[grp[0][0], grp[-1][1]] for grp in groupes if len(grp) > 1])
                 t["l4"] = time.time() - t1b
                 par_phrase, par_groupe, k = c["textes"][:len(phrases)], iter(c["textes"][len(phrases):]), 0
-                for g in groupes:
-                    tp = [propre(x) for x in par_phrase[k:k + len(g)]]
-                    k += len(g)
-                    bouts = _repartir(propre(next(par_groupe)), tp) if len(g) > 1 else tp
-                    for (a, b), bout in zip(g, bouts):
+                for grp in groupes:
+                    tp = [propre(x) for x in par_phrase[k:k + len(grp)]]
+                    k += len(grp)
+                    bouts = _repartir(propre(next(par_groupe)), tp) if len(grp) > 1 else tp
+                    for (a, b), bout in zip(grp, bouts):
                         if bout and not PHRASES_PARASITES.search(bout):
                             lignes.append({"t": (bout[0].upper() + bout[1:])[:160], "s": a, "e": b})
                 moteur = "omnilingual"
