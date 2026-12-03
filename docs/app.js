@@ -3562,12 +3562,22 @@ function route() {
   let v = location.hash.slice(1); if (!VIEWS.includes(v)) v = 'bibliotheque';
   const was = VIEWS.find(x => !$('#v-' + x).hidden);
   VIEWS.forEach(x => { $('#v-' + x).hidden = x !== v; });
-  if (was && was !== v) anim($('#v-' + v), v === 'studio' && isPhone() ? [{ transform: 'translateX(48px)', opacity: 0 }, { transform: 'none', opacity: 1 }] : [{ transform: 'translateY(8px)', opacity: 0 }, { transform: 'none', opacity: 1 }], 220);
+  if (was && was !== v) {
+    const kf = v === 'studio' && isPhone() ? [{ transform: 'translateX(48px)', opacity: 0 }, { transform: 'none', opacity: 1 }] : [{ transform: 'translateY(8px)', opacity: 0 }, { transform: 'none', opacity: 1 }];
+    // sur téléphone, « Reprendre » est fixé en bas de l'écran : s'il glissait avec la page, il se plaçait le temps du glissement
+    // par rapport à la page (sous la liste) puis sautait en place ; la page glisse donc sans lui, et il a sa propre entrée
+    if (v === 'bibliotheque' && isPhone()) $$('#v-bibliotheque .wrap > :not(#resume)').forEach(el => anim(el, kf, 220));
+    else anim($('#v-' + v), kf, 220);
+  }
   $$('.nav a, .tabbar a').forEach(a => { const on = a.dataset.v === v; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   if (v !== 'studio' && !audio.paused) audio.pause();
   if (was === 'studio' && v !== 'studio') { clearTimeout(toast.t); $('#toast').classList.remove('on'); } // le message du chant ne reste pas sur la bibliothèque
   setMore(false); setMenu(false); syncSong(); window.scrollTo(0, 0);
-  if (v === 'bibliotheque') $('#resume').hidden = !W;
+  if (v === 'bibliotheque') {
+    const r = $('#resume'), show = !!W;
+    r.hidden = !show;
+    if (show && was === 'studio' && isPhone()) anim(r, [{ transform: 'translateY(28px) scale(.96)', opacity: 0 }, { transform: 'none', opacity: 1 }], 460, SPRING);
+  }
   if (v === 'studio') renderStudio();
 }
 // sur téléphone, un chant ouvert occupe tout l'écran
