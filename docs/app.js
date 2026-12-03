@@ -269,6 +269,11 @@ const tl = $('#tl'), g = tl.getContext('2d');
 // canOwn : supprimer, lancer l'IA (la personne qui a ajouté le chant, ou l'admin) ; canWrite : corriger, vérifier, enregistrer
 function canOwn() { if (!W) return false; if (!W.id) return true; return K.on && (W.uid === K.uid || K.owner); }
 function canWrite() { return canOwn() || !!(W && K.on && K.partage); }
+/* ---------- modes : « Travailler » (jouer et répéter, rien ne peut changer le chant) ou « Modifier » (le studio complet) ----------
+   Les droits (canOwn / canWrite) ne bougent pas : ils disent qui peut enregistrer. Le mode Travailler ajoute un verrou
+   par-dessus : pas de correction (editing() reste faux), pas de structure, de paroles, d'IA, d'enregistrement, d'annulation. */
+let MODE = 'edit';
+const travail = () => MODE === 'play';
 const whoName = id => { if (id && id === K.uid) return 'toi'; const p = id ? PROF[id] : null; return (p && p.name) || 'un membre'; };
 // demande les noms qui manquent, puis rappelle fn
 function needNames(ids, fn) {
@@ -280,8 +285,8 @@ function markDirty() { if (!W) return; W.dirty = true; renderHead(); }
 const snap = ch => JSON.stringify({ beats: W.beats, down: W.down, bpb: W.bpb, bpm: W.bpm, chords: ch || W.chords, key: W.key, keys: W.keys, sections: W.sections, lyrics: W.lyrics });
 let REDO = [];
 function pushUndo() { pendDrop(true); UNDO.push(snap()); if (UNDO.length > 200) UNDO.shift(); REDO = []; }
-function undo() { if (!W) return; if (PEND || secDirty()) { pendDrop(true); return; } if (SECM) secClose(); if (!UNDO.length) return; REDO.push(snap()); Object.assign(W, JSON.parse(UNDO.pop())); TL.sel = -1; markDirty(); refreshAll(); toast('Modification annulée', 1500); }
-function redo() { if (!W) return; if (PEND || secDirty()) { pendDrop(true); return; } if (SECM) secClose(); if (!REDO.length) return; UNDO.push(snap()); Object.assign(W, JSON.parse(REDO.pop())); TL.sel = -1; markDirty(); refreshAll(); toast('Modification rétablie', 1500); }
+function undo() { if (!W || travail()) return; if (PEND || secDirty()) { pendDrop(true); return; } if (SECM) secClose(); if (!UNDO.length) return; REDO.push(snap()); Object.assign(W, JSON.parse(UNDO.pop())); TL.sel = -1; markDirty(); refreshAll(); toast('Modification annulée', 1500); }
+function redo() { if (!W || travail()) return; if (PEND || secDirty()) { pendDrop(true); return; } if (SECM) secClose(); if (!REDO.length) return; UNDO.push(snap()); Object.assign(W, JSON.parse(REDO.pop())); TL.sel = -1; markDirty(); refreshAll(); toast('Modification rétablie', 1500); }
 
 /* ---------- garde-fous : rien n'est gardé sans « Appliquer » ---------- */
 let PEND = null; // changement d'accord en préparation : { base, sel }
@@ -451,7 +456,7 @@ function renderTools() {
 // all : accords pareils figés au moment où on coche, pour ne jamais emporter un accord déjà bon
 const ED = { all: null, more: false, on: null, t: 0 };
 const edList = c => { const l = ED.all && ED.all.includes(c) ? ED.all.filter(x => W.chords.includes(x)) : null; if (!l) ED.all = null; return l || [c]; };
-const editing = () => ED.on === true; // toujours à allumer soi-même
+const editing = () => ED.on === true && !travail(); // toujours à allumer soi-même ; jamais en Travailler
 const sameCh = (a, b) => a.r === b.r && a.q === b.q && (a.bs == null ? a.r : a.bs) === (b.bs == null ? b.r : b.bs);
 function renderEditor() {
   const ed = $('#ed'), open = !!W && TL.sel >= 0 && TL.sel < W.chords.length;
@@ -954,7 +959,7 @@ function seek(t) {
   glide(); TL.need = true; updateNow(false);
 }
 // pour interface.js : pas de son d'interface pendant un chant ou un décompte
-window.LVA = { playing: () => !audio.paused || !!CNT };
+window.LVA = { playing: () => !audio.paused || !!CNT, mode: () => MODE, setMode: m => setMode(m) };
 function setPlayIcon() {
   const p = !audio.paused || (SCR.on && SCR.resume) || !!CNT;
   $('#tplayi').innerHTML = p ? '<path d="M6 4h4v16H6zM14 4h4v16h-4z" fill="currentColor"/>' : '<path d="M7 4l13 8-13 8z" fill="currentColor"/>';
@@ -1417,7 +1422,7 @@ function nextDoubt() {
   const from = TL.sel >= 0 ? TL.sel : cAtBeat(bIdx(audio.currentTime || 0)) - 1;
   const j = list.find(i => i > from); audio.pause(); selectChord(j == null ? list[0] : j);
 }
-function setEdit(on) { if (on && W && !canWrite()) toast(K.on ? "Ce chant a été ajouté par quelqu'un d'autre : tu peux t'entraîner, mais tes corrections ne seront pas enregistrées." : needAccount(), 6000); if (!on) pendDrop(true); ED.on = on; if (!on && TL.sel >= 0) { TL.sel = -1; } renderEditor(); syncEdit(); }
+function setEdit(on) { if (on && travail()) return; if (on && W && !canWrite()) toast(K.on ? "Ce chant a été ajouté par quelqu'un d'autre : tu peux t'entraîner, mais tes corrections ne seront pas enregistrées." : needAccount(), 6000); if (!on) pendDrop(true); ED.on = on; if (!on && TL.sel >= 0) { TL.sel = -1; } renderEditor(); syncEdit(); }
 function syncEdit() { const on = editing(); $('#bedit').setAttribute('aria-pressed', String(on)); $('#gridv').classList.toggle('edit', on); }
 $('#bedit').addEventListener('click', () => setEdit(!editing()));
 function preview(hear) { autoLevel(W); renderHead(); updateDoubt(); renderGrid(); NOW.ci = -2; renderEditor(); renderTools(); updateNow(true); TL.need = true; const c = W.chords[TL.sel]; if (hear && audio.paused && c) hearChord(c); }
@@ -1546,6 +1551,7 @@ function showLyricNow(k) {
 }
 const lyrPlace = l => l.b == null ? 'à placer' : 'Mesure ' + (barOf(l.b) || 1) + (posOf(l.b) ? ', temps ' + (posOf(l.b) + 1) : '');
 function renderLyrPanel() {
+  if (travail() && LY.mode !== 'read') { LY.mode = 'read'; LY.tap = false; }
   if (!W) return;
   const L = lyrLines();
   $('#sbody').dataset.lym = LY.mode; $$('#lymode button').forEach(b => b.classList.toggle('on', b.dataset.m === LY.mode));
@@ -1654,6 +1660,7 @@ function lyrPick(i) {
   renderLyrPanel();
 }
 function lyrAct(a) {
+  if (travail()) return;
   const ta = $('#lyinp'), cur = ta ? ta.selectionStart : 0, raw = ta ? ta.value : '';
   commitLine();
   const L = lyrLines(), i = LY.sel, l = L[i]; if (!l) return;
@@ -1949,7 +1956,7 @@ let SECM = null; // modification en préparation : { base, sel }
 const secDirty = () => !!SECM && JSON.stringify(W.sections) !== SECM.base;
 function secBlock() { toast("La structure n'est pas encore gardée : touche « Appliquer » ou « Ne pas garder ».", 3500); const b = $('#stpan .ed-pend'); if (b) { b.classList.remove('flash'); void b.offsetWidth; b.classList.add('flash'); b.scrollIntoView({ block: 'nearest' }); } }
 function secOpen(i) {
-  if (!W) return; if (PEND) return pendBlock();
+  if (!W || travail()) return; if (PEND) return pendBlock();
   if (!SECM) {
     if (!canWrite()) toast(K.on ? "Ce chant a été ajouté par quelqu'un d'autre : tes changements ne seront pas enregistrés." : needAccount(), 5000);
     if (TL.sel >= 0) { TL.sel = -1; renderEditor(); }
@@ -2294,6 +2301,24 @@ $('#tzi').addEventListener('click', () => zoom(1.25));
 $('#itab').addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (!b) return; PF.inst = b.dataset.i; INS.z = null; IV.keys = null; IV.prev = null; savePF(); renderInst(); });
 $('#idock').addEventListener('click', () => { PF.dock = !PF.dock; savePF(); renderInst(); });
 $('#ioct').addEventListener('change', e => { PF.oct = e.target.checked; savePF(); renderInst(); });
+// en Travailler, ces commandes ne font rien, même si l'une restait visible par erreur
+document.addEventListener('click', e => {
+  if (!travail()) return;
+  const t = e.target.closest('#bverif,#binfo,#btools,#bundo,#babandon,#bvers,#bundo2,#bredo,#bedit,#bdoubt,#stedit,#bsave,#lyia,#lyre,#lyback,#lyauto,#lyclear,#lystruct,#lytapon,#lytap,[data-lynet],[data-goto],[data-ia],#lymode [data-m="fix"],#lymode [data-m="text"],#ed button');
+  if (t) { e.preventDefault(); e.stopImmediatePropagation(); }
+}, true);
+// change de mode sans recharger le chant ni couper la lecture
+function setMode(m) {
+  m = m === 'play' ? 'play' : 'edit';
+  if (m === MODE) return;
+  if (m === 'play') { // ce qui était en préparation est retiré, comme en changeant d'onglet
+    commitLine(); commitText(); pendDrop(true); if (SECM) secClose();
+    ED.on = false; LY.tap = false; LY.mode = 'read'; TL.sel = -1; setMenu(false);
+  }
+  MODE = m; document.body.dataset.mode = m;
+  if (W) { refreshAll(); renderLyrPanel(); renderIA(); }
+}
+document.body.dataset.mode = MODE;
 $('#binfo').addEventListener('click', () => openInfos(false));
 function setMore(open) { $('#tpmore').classList.toggle('open', open); $('.transport').classList.toggle('raise', open); $('#bmore').setAttribute('aria-expanded', String(open)); syncScrim(); if (open) anim($('#tpmore'), [{ transform: isPhone() ? 'translateY(60px)' : 'translateY(12px)', opacity: 0 }, { transform: 'none', opacity: 1 }], 220); }
 function syncScrim() { $('#scrim').hidden = !(isPhone() && $('#tpmore').classList.contains('open')); }
@@ -2370,6 +2395,7 @@ function needAccount() {
   return '';
 }
 async function doSave(sure) {
+  if (travail()) return;
   commitLine(); commitText();
   if (!W || SAVING) return;
   if (!canWrite()) { toast(K.on ? "Ce chant a été ajouté par quelqu'un d'autre : tu peux le travailler, pas l'enregistrer." : needAccount(), 5000); return; }
@@ -2762,7 +2788,7 @@ const IALNAME = { fr: 'français', ht: 'créole', en: 'anglais', es: 'espagnol',
 // la détection automatique de Whisper confond parfois le créole avec l'anglais ou le français : on laisse choisir
 const langSel = cur => `<select id="ialang" aria-label="Langue des paroles pour l'analyse IA" title="Langue des paroles">${IALANGS.map(([v, l]) => `<option value="${v}"${v === (cur || '') ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
 async function startIA(S, quiet, langue) {
-  if (!S || !S.id) return;
+  if (!S || !S.id || travail()) return;
   if (!LV.modalReady) { if (!quiet) toast("L'analyse IA n'est pas encore branchée (adresse Modal manquante dans config.js).", 5000); return; }
   if (W === S) { S.ia = { etat: 'en_attente', debut: Date.now() }; S.iaSeen = 'en_attente'; renderIA(); }
   try {
@@ -2777,7 +2803,7 @@ async function startIA(S, quiet, langue) {
 function busy(st) { return st === 'en_attente' || st === 'en_cours'; }
 // piano et guitare : séparation à la demande (≈ une minute, environ un centime)
 async function startDet(S) {
-  if (!S || !S.id || !LV.separer) return;
+  if (!S || !S.id || !LV.separer || travail()) return;
   const prev = S.ia && S.ia.detail;
   S.ia = Object.assign({}, S.ia, { detail: { etat: 'en_attente', debut: Date.now() } }); S.detSeen = 'en_attente'; renderIA();
   try {
@@ -3036,7 +3062,7 @@ function pickLyrics(list) {
   });
 }
 async function netLyrics() {
-  if (!W || LRC.busy) return; const S = W;
+  if (!W || LRC.busy || travail()) return; const S = W;
   LRC.busy = true; showLoading('Recherche des paroles…');
   let list = null; try { list = await lrcSearch(S.title, S.artist); } catch (e) { list = null; } finally { LRC.busy = false; hideLoading(); }
   if (W !== S) return;
