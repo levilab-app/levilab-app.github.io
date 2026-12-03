@@ -463,3 +463,6 @@ input[type=range]:disabled{opacity:.4;cursor:default}
 .mlist li b.sm{font-size:11px;font-weight:700;letter-spacing:.02em;padding:2px 8px;border-radius:999px;color:var(--acc);background:var(--accbg)}
 .mlist li .btn.sm{min-height:32px;padding:0 14px;color:var(--bad);background:color-mix(in srgb,var(--bad) 10%,transparent);box-shadow:none}
 .sheet [data-out]{color:var(--bad)}
+/* ---------- mode Travailler : tout ce qui modifie le chant disparaît (le verrou de app.js refuse aussi ces commandes) ---------- */
+body[data-mode=play] :is(#bsave,#sstate,.menuw,#bedit,#bdoubt,#bundo2,#bredo,#stedit,#stpan,#tools,#lymode,#lytext,#lyfix,#sia,#lyia,#ed,[data-lynet],[data-goto]){display:none!important}
+body[data-mode=play] .gch button.db:not(.cur){background:var(--surf);box-shadow:inset 0 0 0 .5px var(--line),0 1px 2px rgba(16,24,48,.05)}
