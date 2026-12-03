@@ -53,7 +53,7 @@
   if (window.CSS && CSS.supports('appearance', 'base-select')) {
     const dress = sel => {
       if (sel.querySelector(':scope>button')) return;
-      const b = document.createElement('button'); b.appendChild(document.createElement('selectedcontent')); sel.prepend(b);
+      const b = document.createElement('button'); b.type = 'button'; /* sinon, dans un formulaire, toucher la liste l'envoyait (enregistrement immédiat) */ b.appendChild(document.createElement('selectedcontent')); sel.prepend(b);
     };
     $$('select').forEach(dress);
     new MutationObserver(ms => {
