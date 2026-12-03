@@ -341,7 +341,7 @@ function histStep(sc, back) {
   if (sc === 'g') { if (PEND || secDirty()) { pendDrop(true); return; } if (SECM) secClose(); }
   const h = H[sc], from = back ? h.u : h.r, to = back ? h.r : h.u; if (!from.length) { toast(`${UNAME[sc]} : rien à ${back ? 'annuler' : 'rétablir'}.`, 1500); return; }
   const e = from.pop(); to.push({ f: e.f, s: snapOf(e.f) }); histRestore(e);
-  TL.sel = -1; if (sc === 'l') LY.sel = -1; markDirty(); refreshAll(); toast(`${UNAME[sc]} : modification ${back ? 'annulée' : 'rétablie'}`, 1500);
+  TL.sel = -1; if (sc === 'l') LY.sel = -1; markDirty(); syncDirty(); refreshAll(); toast(`${UNAME[sc]} : modification ${back ? 'annulée' : 'rétablie'}`, 1500);
 }
 const undo = sc => histStep(sc, true), redo = sc => histStep(sc, false);
 
@@ -387,10 +387,12 @@ function changesOf() {
   if (W.start.inf !== infOf(W)) out.push('Infos du chant');
   return out;
 }
+// revenu exactement à l'ouverture (ou au dernier enregistrement) : plus « Modifié »
+function syncDirty() { if (W && W.start && !changesOf().filter(x => !/^Nouvelle grille/.test(x)).length && W.dirty !== W.start.dirty) { W.dirty = W.start.dirty; renderHead(); } }
 async function abandon() {
   if (!W || !W.start) return; pendDrop(false);
   const ch = changesOf().filter(x => !/^Nouvelle grille/.test(x));
-  if (!ch.length) { toast("Tu n'as rien changé depuis l'ouverture ou le dernier enregistrement.", 3000); return; }
+  if (!ch.length) { syncDirty(); toast("Tu n'as rien changé depuis l'ouverture ou le dernier enregistrement.", 3000); return; }
   if (!(await askConfirm("Abandonner tes corrections et revenir à l'ouverture du chant (ou au dernier enregistrement) ?", 'Abandonner', ch))) return;
   const s = W.start; pushUndo(); pushUndo('l'); Object.assign(W, JSON.parse(s.s), { ok: s.ok, okBy: s.okBy, okAt: s.okAt, auto: s.av, tuning: s.tuning }); W.dirty = s.dirty; TL.sel = -1; LY.sel = -1; refreshAll(); toast('Corrections abandonnées. « Annuler » les remet.', 3500);
 }
