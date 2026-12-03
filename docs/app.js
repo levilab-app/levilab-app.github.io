@@ -449,7 +449,8 @@ function renderTools() {
   if (!W) return;
   const keys = [];
   for (const mode of ['maj', 'min']) for (let p = 0; p < 12; p++) keys.push(`<option value="${p}|${mode}"${W.key.pc === p && W.key.mode === mode ? ' selected' : ''}>${esc(nm(p, mode === 'min' ? p + 3 : p))} ${mode === 'min' ? 'mineur' : 'majeur'}</option>`);
-  $('#tools').innerHTML = `<div class="g"><span>Tempo</span><b>${Math.round(W.bpm)} BPM</b><button type="button" class="btn sm" data-t="x2" title="Le tempo trouvé est deux fois trop lent">×2</button><button type="button" class="btn sm" data-t="d2" title="Le tempo trouvé est deux fois trop rapide">÷2</button></div>
+  $('#tools').innerHTML = `<div class="th"><b>Tempo, mesures et tonalité</b><button type="button" class="ic sm" data-t="close" aria-label="Fermer" title="Fermer (Échap)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="g"><span>Tempo</span><b>${Math.round(W.bpm)} BPM</b><button type="button" class="btn sm" data-t="x2" title="Le tempo trouvé est deux fois trop lent">×2</button><button type="button" class="btn sm" data-t="d2" title="Le tempo trouvé est deux fois trop rapide">÷2</button></div>
   <div class="g"><span>Premier temps</span><button type="button" class="btn sm" data-t="dl" aria-label="Décaler le premier temps vers la gauche">←</button><button type="button" class="btn sm" data-t="dr" aria-label="Décaler le premier temps vers la droite">→</button></div>
   <div class="g"><label for="tbpb"><span>Temps par mesure</span></label><select id="tbpb">${[2,3,4,6].map(n => `<option${n === W.bpb ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
   <div class="g"><label for="tkey"><span>${W.keys.length > 1 ? 'Tonalité de départ' : 'Tonalité'}</span></label><select id="tkey">${keys.join('')}</select></div>
@@ -1433,6 +1434,7 @@ function retime(fn) { pushUndo(); fn(); TL.sel = -1; markDirty(); refreshAll(); 
 $('#tools').addEventListener('click', e => {
   const t = e.target.closest('[data-t]'); if (!t || !W) return;
   const a = t.dataset.t;
+  if (a === 'close') return setTools(false, true);
   if (a === 'undo') return undo();
   if (a === 'kdel') { const i = +t.dataset.i; if (i > 0) askConfirm('Supprimer cette modulation ?', 'Supprimer').then(y => { if (y && W.keys[i]) retime(() => { W.keys.splice(i, 1); normKeys(); }); }); return; }
   if (a === 'reanalyse') return reanalyse('');
@@ -2403,7 +2405,23 @@ $('#binfo').addEventListener('click', () => openInfos(false));
 $('#sinfo').addEventListener('click', e => {
   const s = e.target.closest('[data-ed]'); if (!s || !W || travail() || !canWrite()) return;
   if (s.dataset.ed === 'infos') { openInfos(false); return; }
-  if ($('#tools').hidden) $('#btools').click(); else $('#tools').scrollIntoView({ block: 'nearest', behavior: RM ? 'auto' : 'smooth' });
+  setTools($('#tools').hidden);
+});
+/* Panneau « Tempo, mesures et tonalité » : s'ouvre par une pastille de #sinfo ou le menu ⋯ ;
+   se ferme par la même pastille, le bouton ✕, Échap, ou un toucher ailleurs dans le studio. */
+function setTools(open, focusBack) {
+  const p = $('#tools'); if (open === !p.hidden) return;
+  if (open) { setTab('grid'); renderTools(); }
+  p.hidden = !open;
+  $$('#sinfo [data-ed="tools"]').forEach(x => x.setAttribute('aria-expanded', String(open)));
+  if (open) { anim(p, [{ transform: 'translateY(-6px)', opacity: 0 }, { transform: 'none', opacity: 1 }], 200); p.scrollIntoView({ block: 'nearest', behavior: RM ? 'auto' : 'smooth' }); }
+  else if (focusBack) { const c = $('#sinfo [data-ed="tools"]'); if (c && c.offsetParent) c.focus({ preventScroll: true }); }
+}
+document.addEventListener('click', e => {
+  if ($('#tools').hidden || !e.isTrusted) return;
+  // pas pendant une confirmation, ni pour un clic dans le panneau, sur une pastille, dans le menu ⋯ ou le lecteur (on écoute en réglant le premier temps)
+  if (!$('#sheet').hidden || e.target.closest('#tools, #sinfo [data-ed="tools"], .menuw, #sheet, #toast, .transport, #scrim') || !e.target.isConnected) return;
+  setTools(false);
 });
 function setMore(open) { $('#tpmore').classList.toggle('open', open); $('.transport').classList.toggle('raise', open); $('#bmore').setAttribute('aria-expanded', String(open)); syncScrim(); if (open) anim($('#tpmore'), [{ transform: isPhone() ? 'translateY(60px)' : 'translateY(12px)', opacity: 0 }, { transform: 'none', opacity: 1 }], 220); }
 function syncScrim() { $('#scrim').hidden = !(isPhone() && $('#tpmore').classList.contains('open')); }
@@ -2414,7 +2432,7 @@ $('#smenu').addEventListener('click', () => setMenu(false));
 document.addEventListener('click', e => { if (!$('#smenu').hidden && !e.target.closest('.menuw')) setMenu(false); if (!isPhone() && $('#tpmore').classList.contains('open') && !e.target.closest('.transport')) setMore(false); });
 $('#bundo').addEventListener('click', undo); $('#bundo2').addEventListener('click', undo); $('#bredo').addEventListener('click', redo);
 $('#babandon').addEventListener('click', abandon); $('#bvers').addEventListener('click', openVersions);
-$('#btools').addEventListener('click', () => { setTab('grid'); $('#tools').hidden = !$('#tools').hidden; if (!$('#tools').hidden) $('#tools').scrollIntoView({ block: 'nearest' }); });
+$('#btools').addEventListener('click', () => setTools($('#tools').hidden));
 $('#bmore').addEventListener('click', () => setMore(!$('#tpmore').classList.contains('open')));
 $('#bmorex').addEventListener('click', () => setMore(false));
 function onDeviceChange() { if (applyDevice()) { setMore(false); IV.keys = null; IV.prev = null; INS.z = null; placeInst(); placeLyr(); syncSong(); if (W) { syncEdit(); renderGrid(); renderEditor(); renderInst(); requestAnimationFrame(() => { sizeTL(); TL.need = true; }); } } }
@@ -2433,6 +2451,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && !$('#sheet').hidden) { closeSheet(); return; }
   if (e.key === 'Escape' && !$('#smenu').hidden) { setMenu(false); $('#bmenu').focus(); return; }
   if (e.key === 'Escape' && $('#tpmore').classList.contains('open')) { setMore(false); return; }
+  if (e.key === 'Escape' && !$('#tools').hidden && !(e.target.closest && e.target.closest('select'))) { setTools(false, true); return; }
   if ($('#v-studio').hidden || !W || !$('#sheet').hidden) return;
   const tag = (e.target.tagName || '').toLowerCase();
   if (['input', 'textarea', 'select'].includes(tag)) return;

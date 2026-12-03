@@ -559,6 +559,10 @@ body[data-mode=edit] #bedit{display:none}
 body[data-mode=edit] #lymode [data-m=read]{display:none}
 body[data-mode=edit] #sinfo [data-ed]{cursor:pointer;padding:3px 10px;border-radius:999px;background:color-mix(in srgb,var(--ink) 6%,transparent);box-shadow:inset 0 0 0 .5px var(--line);transition:background-color .2s}
 body[data-mode=edit] #sinfo [data-ed]:hover{background:var(--accbg)}
+body[data-mode=edit]:has(#tools:not([hidden])) #sinfo [data-ed=tools]{background:var(--accbg);box-shadow:inset 0 0 0 1px var(--acc)}
+body[data-mode=edit]:has(#tools:not([hidden])) #sinfo [data-ed=tools]::after{transform:rotate(-135deg);vertical-align:-1px}
+.tools .th{display:flex;align-items:center;gap:8px;padding:8px 0 6px}.tools .th b{flex:1;font-size:.95em}
+.tools .th + .g{border-top:1px solid var(--line)}
 body[data-mode=edit] #sinfo [data-ed]::after{content:"";display:inline-block;width:6px;height:6px;margin-left:7px;vertical-align:2px;border:solid var(--dim);border-width:0 1.6px 1.6px 0;transform:rotate(45deg)}
 #bundo2:disabled,#bredo:disabled{opacity:.35}
 .btn.confirm{box-shadow:inset 0 0 0 2px var(--acc),0 0 0 4px var(--accbg)}
