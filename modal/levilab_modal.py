@@ -96,6 +96,21 @@ detail_image = (
     .run_function(_telecharger_bsr)
 )
 
+def _telecharger_mms():
+    # poids de l'aligneur MMS (Meta, 1 100 langues dont le créole) mis dans l'image
+    import torchaudio
+
+    torchaudio.pipelines.MMS_FA.get_model(with_star=True)
+
+
+cale_image = (
+    modal.Image.debian_slim(python_version="3.11")
+    .apt_install("ffmpeg")
+    .pip_install("torch==2.5.1", "torchaudio==2.5.1", "numpy==1.26.4", "httpx==0.27.2")
+    .env({"TORCH_HOME": "/modeles/torch"})
+    .run_function(_telecharger_mms)
+)
+
 web_image = modal.Image.debian_slim(python_version="3.11").pip_install("fastapi[standard]==0.115.6", "httpx==0.27.2")
 
 
@@ -813,6 +828,112 @@ class Separateur:
         return res
 
 
+# ---------------------------------------------------------------------------
+#  Calage des paroles mot à mot : alignement forcé MMS (Meta) sur la piste voix
+# ---------------------------------------------------------------------------
+def _mots_mms(texte, dico):
+    """Mots écrits avec les seules lettres de l'aligneur (accents retirés : Mèsi → mesi)."""
+    import unicodedata
+
+    t = unicodedata.normalize("NFD", texte.lower())
+    t = "".join(ch for ch in t if not unicodedata.combining(ch)).replace("’", "'")
+    mots = []
+    for m in re.split(r"[^a-z']+", t):
+        m = "".join(ch for ch in m if ch in dico and ch not in "*-").strip("'")
+        if m:
+            mots.append(m)
+    return mots
+
+
+@app.cls(image=cale_image, gpu="T4", secrets=[secret], timeout=300, scaledown_window=60, max_containers=2)
+class Caleur:
+    @modal.enter()
+    def charger(self):
+        import torchaudio
+
+        t0 = time.time()
+        b = torchaudio.pipelines.MMS_FA
+        self.modele = b.get_model(with_star=True).to("cuda").eval()
+        self.dico = b.get_dict()  # lettres, apostrophe, « - » (vide) et « * » (tout ce qui n'est pas dans le texte)
+        self.chargement = time.time() - t0
+
+    def _calage(self, x, lignes):
+        import numpy as np
+        import torch
+        import torchaudio.functional as F
+
+        sr, n = 16000, len(x)
+        # la voix entière ne tient pas d'un coup : morceaux de 30 s avec 1 s de contexte de chaque côté
+        hop, ctx, ems = 30 * sr, sr, []
+        with torch.inference_mode():
+            for a in range(0, n, hop):
+                s0, s1 = max(0, a - ctx), min(n, a + hop + ctx)
+                e, _ = self.modele(torch.from_numpy(np.ascontiguousarray(x[s0:s1]))[None].cuda())
+                e = torch.log_softmax(e[0], dim=-1)
+                fps = e.shape[0] / ((s1 - s0) / sr)
+                k0 = int(round((a - s0) / sr * fps))
+                ems.append(e[k0:k0 + int(round(min(hop, n - a) / sr * fps))])
+        em = torch.cat(ems)[None]
+        par_trame = n / sr / em.shape[1]
+
+        # texte : * ligne * ligne * … ; « * » absorbe l'intro, les ponts et ce qui n'est pas écrit
+        mots, a_qui = ["*"], [None]
+        for i, t in enumerate(lignes):
+            for m in _mots_mms(t, self.dico):
+                mots.append(m)
+                a_qui.append(i)
+            mots.append("*")
+            a_qui.append(None)
+        if all(q is None for q in a_qui):
+            return [None] * len(lignes)
+        cibles = torch.tensor([[self.dico[ch] for m in mots for ch in m]], dtype=torch.int32, device="cuda")
+        if cibles.shape[1] > em.shape[1]:
+            raise ValueError("Texte trop long pour cet audio.")
+        al, sc = F.forced_align(em, cibles, blank=self.dico["-"])
+        spans = F.merge_tokens(al[0], sc[0].exp(), blank=self.dico["-"])
+        out, k = [None] * len(lignes), 0
+        for m, q in zip(mots, a_qui):
+            sp, k = spans[k:k + len(m)], k + len(m)
+            if q is None or not sp:
+                continue
+            d, f = sp[0].start * par_trame, sp[-1].end * par_trame
+            conf = float(sum(x.score for x in sp) / len(sp))
+            o = out[q]
+            if o is None:
+                out[q] = {"s": round(d, 2), "e": round(f, 2), "c": conf, "n": 1}
+            else:
+                o["e"] = round(f, 2)
+                o["c"] += conf
+                o["n"] += 1
+        for o in out:
+            if o:
+                o["c"] = round(o.pop("c") / o.pop("n"), 3)
+        return out
+
+    @modal.method()
+    def caler(self, chemin: str, lignes: list):
+        import subprocess
+        import tempfile
+
+        import httpx
+        import numpy as np
+
+        t0 = time.time()
+        url, h = _sb()
+        a = httpx.get(f"{url}/storage/v1/object/audio/{chemin}", headers=h, timeout=120)
+        a.raise_for_status()
+        with tempfile.NamedTemporaryFile(suffix=pathlib.Path(chemin).suffix or ".m4a") as f:
+            f.write(a.content)
+            f.flush()
+            # fichier sur disque, jamais par un tuyau (ffmpeg se bloque sur certains MP3 dans Modal)
+            brut = subprocess.run(["ffmpeg", "-v", "error", "-i", f.name, "-f", "f32le", "-ac", "1", "-ar", "16000", "-"], capture_output=True, check=True, timeout=120).stdout
+        x = np.frombuffer(brut, dtype=np.float32).copy()
+        if len(x) < 16000:
+            raise ValueError("Audio trop court.")
+        res = self._calage(x, lignes)
+        return {"lignes": res, "secondes": round(time.time() - t0, 1), "chargement": round(self.chargement, 1)}
+
+
 @app.function(image=web_image, secrets=[secret], max_containers=1)
 @modal.concurrent(max_inputs=20)
 @modal.asgi_app()
@@ -853,8 +974,8 @@ def api():
     def sante():
         return {"ok": True, "version": VERSION}
 
-    def controler(c, url, h, jeton, chant_id):
-        """Connexion, membre, chant existant, propriétaire ou admin. Renvoie (uid, admin, chant)."""
+    def controler(c, url, h, jeton, chant_id, proprio=True):
+        """Connexion, membre, chant existant, propriétaire ou admin (sauf proprio=False). Renvoie (uid, admin, chant)."""
         if not jeton:
             raise HTTPException(401, "Connecte-toi pour lancer une analyse.")
         if not re.fullmatch(r"[A-Za-z0-9_-]{4,40}", chant_id):
@@ -874,13 +995,13 @@ def api():
         if not rows:
             raise HTTPException(404, "Ce chant n'est pas dans la bibliothèque.")
         chant = rows[0]
-        if chant["owner"] != uid and not admin:
+        if proprio and chant["owner"] != uid and not admin:
             raise HTTPException(403, "Seule la personne qui a ajouté ce chant peut lancer son analyse.")
         if not chant.get("audio_path"):
             raise HTTPException(400, "Ce chant n'a pas d'audio.")
         return uid, admin, chant
 
-    def journal(c, url, h, uid, admin, chant_id):
+    def journal(c, url, h, uid, admin, chant_id, statut="en_attente"):
         """Quota sur 24 h (analyses et séparations comptent ensemble), puis ligne du journal."""
         depuis = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
         q = c.get(
@@ -895,7 +1016,7 @@ def api():
         j = c.post(
             f"{url}/rest/v1/analyses",
             headers={**h, "Content-Type": "application/json", "Prefer": "return=representation"},
-            json={"user_id": uid, "chant_id": chant_id, "statut": "en_attente"},
+            json={"user_id": uid, "chant_id": chant_id, "statut": statut},
         )
         j.raise_for_status()
         return j.json()[0]["id"]
@@ -943,6 +1064,25 @@ def api():
         _maj_ia(d.chant, ia)
         Separateur().separer.spawn(d.chant, chant["owner"], chant["audio_path"], analyse_id)
         return {"ok": True}
+
+    class DemandeCalage(BaseModel):
+        chant: str
+        lignes: list[str]
+
+    @web.post("/caler")
+    def caler(d: DemandeCalage, authorization: str = Header(default="")):
+        lignes = [str(x or "")[:200] for x in d.lignes][:400]
+        if not any(x.strip() for x in lignes):
+            raise HTTPException(400, "Il n'y a pas de paroles à caler.")
+        url, h = _sb()
+        with httpx.Client(timeout=20) as c:
+            uid, admin, chant = controler(c, url, h, authorization.removeprefix("Bearer ").strip(), d.chant, proprio=False)
+            ia = chant.get("ia") or {}
+            pistes = ia.get("pistes") if isinstance(ia.get("pistes"), dict) else {}
+            # la piste voix seule de l'IA si elle existe (bien plus nette), sinon l'audio d'origine
+            chemin = pistes["voix"] if ia.get("etat") == "fini" and isinstance(pistes.get("voix"), str) else chant["audio_path"]
+            journal(c, url, h, uid, admin, d.chant, statut="calage")
+        return Caleur().caler.remote(chemin, lignes)
 
     return web
 
@@ -1029,3 +1169,26 @@ def essai_paroles(titre: str, langue: str = "", sortie: str = "paroles.json"):
     print(f"  coût ≈ {cout * 100:.2f} centime(s) (hors démarrage des serveurs)")
     for l in r["lignes"]:
         print(f"   {l['s']:7.2f}  {l['t']}")
+
+
+# Calage mot à mot d'un chant de la bibliothèque, sans rien écrire (≈ 0,5 centime) :
+#   py -m modal run levilab_modal.py::essai_calage --titre "You Say" --texte paroles.txt --sortie calage.json
+@app.local_entrypoint()
+def essai_calage(titre: str, texte: str, sortie: str = "calage.json"):
+    import json
+
+    import httpx
+
+    url, h = _sb()
+    r = httpx.get(f"{url}/rest/v1/chants", params={"select": "id,audio_path,ia,detail->>title"}, headers=h, timeout=60)
+    r.raise_for_status()
+    vus = [c for c in r.json() if titre.lower() in (c.get("title") or "").lower()]
+    if len(vus) != 1:
+        raise SystemExit(f"{len(vus)} chant(s) trouvé(s) pour « {titre} »")
+    ia = vus[0].get("ia") or {}
+    chemin = (ia.get("pistes") or {}).get("voix") or vus[0]["audio_path"]
+    lignes = pathlib.Path(texte).read_text(encoding="utf-8").splitlines()
+    t0 = time.time()
+    res = Caleur().caler.remote(chemin, lignes)
+    pathlib.Path(sortie).write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"{titre} · {chemin} · {sum(1 for x in res['lignes'] if x)} lignes calées sur {sum(1 for l in lignes if l.strip())} · calcul {res['secondes']} s · chargement {res['chargement']} s · vu du PC {time.time() - t0:.0f} s")
