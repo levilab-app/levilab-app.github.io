@@ -2567,6 +2567,7 @@ async function doSave(sure) {
   if (PEND) { if (TL.sel >= 0) pendBlock(); else pendDrop(true); return; }
   if (!W.id && !W.named) { openInfos(true); return; }
   if (W.id && sure !== true) { const ch = changesOf(), X = W; if (!(await askConfirm('Enregistrer pour tous les membres ?', 'Enregistrer', ch.length ? ch : ['Aucun changement depuis le dernier enregistrement'], true)) || W !== X || SAVING) return; }
+  if (!W.id && !lyrLines().length && W.title) { showLoading('Recherche des paroles sur internet…'); try { await autoLyrics(W, true); } finally { hideLoading(); } }
   SAVING = true; renderHead();
   const S = W;
   try {
@@ -2676,7 +2677,7 @@ async function setWorking(song, blob) {
   NOW.ci = -2; NOW.bi = -1; IV.prev = null; countStop(); SCH.last = -1; SCH.mt = -1; SCH.pv = null; LVSon.cancel(); if (PF.tr && TRN.done) { TRN.done = false; PF.speed = PF.tra; }
   if (!W.peaks) { try { const ab = await blob.arrayBuffer(); const buf = await ac().decodeAudioData(ab); W.peaks = peaksOf(buf); if (!W.dur) W.dur = buf.duration; } catch (e) {} }
   W.iaSeen = iaState(W.ia); W.detSeen = iaState(iaDet(W)); W.lyrSaved = W.id ? lyrSnap(W) : null;
-  if (W.iaSeen === 'fini' && !lyrLines().length && iaLines(W).length && applyIALyrics(true)) autoNetLyrics(W);
+  if (W.iaSeen === 'fini' && !lyrLines().length) autoLyrics(W);
   setTab('grid'); renderStudio(); pollIA(); markStart(); autoStems(W); autoDet(W);
 }
 function num(v, d) { v = +v; return isFinite(v) ? v : d; }
@@ -3065,7 +3066,7 @@ function onIA() {
   if (st === 'fini') setTimeout(() => autoDet(W), 0);
   if (st === 'fini' && was !== 'fini') {
     const n = iaLines(W).filter(l => l.t).length;
-    if (n && !lyrLines().length) { if (applyIALyrics(true)) autoNetLyrics(W); toast(`Analyse IA terminée : ${n} ligne${n > 1 ? 's' : ''} de paroles ajoutée${n > 1 ? 's' : ''}. Vérifie-les, puis enregistre.`, 6000); }
+    if (!lyrLines().length) autoLyrics(W).then(r => { if (!r) toast(n ? 'Analyse IA terminée.' : 'Analyse IA terminée : pas de paroles trouvées (ni sur internet, ni par l\'IA).', 4000); });
     else toast('Analyse IA terminée : les pistes voix et musique sont prêtes.', 4000);
     W.stemBlob = {}; W.stemTried = false; W.detAuto = false; autoStems(W); W.iaFresh = true; { const b = $('#stabs [data-tab=mix]'), r = b.getBoundingClientRect(); b.classList.add('new'); if (r.width) celebrate(r.left + r.width / 2, r.top + r.height / 2, 26); }
   }
@@ -3103,7 +3104,7 @@ $('#sia').addEventListener('click', e => {
   const b = e.target.closest('[data-ia]'); if (!b || !W) return;
   if (b.dataset.ia === 'run') {
     const S = W, lg = $('#ialang') ? $('#ialang').value : '', again = !!iaState(S.ia);
-    const lgTxt = lg ? `, paroles en ${IALNAME[lg] || lg}` : '', cost = lg === 'ht' ? 'environ 7 centimes (créole)' : 'environ un centime';
+    const lgTxt = lg ? `, paroles en ${IALNAME[lg] || lg}` : '', cost = 'environ un centime';
     b.disabled = true;
     askConfirm(`${again ? 'Relancer' : 'Lancer'} l'IA sur « ${S.title || 'ce chant'} »${lgTxt} ? Le serveur d'analyse (payant) travaille environ une minute, pour ${cost}, puis sépare le piano et la guitare s'ils ne le sont pas encore. ${again ? "Les paroles et la grille proposées par l'IA sont refaites ; tes corrections enregistrées ne changent pas." : ''}`.trim(), again ? 'Relancer' : 'Lancer', null, true)
       .then(y => { if (y && W === S) startIA(S, false, lg); else if (b.isConnected) b.disabled = false; });
@@ -3148,7 +3149,19 @@ $('#lyia').addEventListener('click', async () => {
 /* ---------- paroles trouvées sur internet (LRCLIB : base libre de paroles synchronisées) ----------
    Les lignes arrivent avec leur temps ; s'il y a des paroles de l'IA, on mesure le décalage entre les deux versions
    (même ligne chantée des deux côtés) pour suivre l'audio du chant. */
-const LRC = { busy: false, url: 'https://lrclib.net/api/' };
+const LRC = { busy: false, url: 'https://lrclib.net/api/', ovh: 'https://api.lyrics.ovh/v1/' };
+const noAcc = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+// 2e source : lyrics.ovh (texte seul, sans calage ; accepte les demandes du site). Il lui faut l'artiste.
+async function ovhGet(title, artist) {
+  if (!title || !artist) return null;
+  try {
+    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 8000);
+    const r = await fetch(LRC.ovh + encodeURIComponent(artist) + '/' + encodeURIComponent(title), { cache: 'no-store', signal: ctl.signal }); clearTimeout(t);
+    if (!r.ok) return null;
+    const d = await r.json(), txt = String(d && d.lyrics || '').replace(/^Paroles de la chanson[^\n]*\n/i, '').trim();
+    return txt.split(/\n/).filter(x => x.trim()).length >= 4 ? { trackName: title, artistName: artist, plainLyrics: txt, src: 'lyrics.ovh' } : null;
+  } catch (e) { return null; }
+}
 const lrcClean = t => String(t || '').replace(/\.[a-z0-9]{2,4}$/i, '').replace(/[([][^)\]]*[)\]]/g, ' ').replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim();
 async function lrcGet(params) {
   const r = await fetch(LRC.url + 'search?' + new URLSearchParams(params), { cache: 'no-store' });
@@ -3161,10 +3174,16 @@ async function lrcSearch(title, artist) {
   if (artist) tries.push({ track_name: short || full, artist_name: artist });
   tries.push({ q: ((short || full) + ' ' + (artist || '')).trim() });
   if (full && full !== short) tries.push({ q: full });
+  // plus tenace : sans accents (Mèsi → Mesi), puis le titre seul
+  const base = short || full;
+  if (noAcc(base + (artist || '')) !== base + (artist || '')) tries.push({ q: noAcc((base + ' ' + (artist || '')).trim()) });
+  if (artist) tries.push({ track_name: base }, { q: noAcc(base) });
+  const add = x => { const k = x && (x.syncedLyrics || x.plainLyrics || '').replace(/\s+/g, ' ').trim(); if (k && !seen.has(k) && !x.instrumental) seen.set(k, x); }; // même texte = même version (compilations)
   for (const p of tries) {
-    for (const x of await lrcGet(p)) { const k = x && (x.syncedLyrics || x.plainLyrics || '').replace(/\s+/g, ' ').trim(); if (k && !seen.has(k) && !x.instrumental) seen.set(k, x); } // même texte = même version (compilations)
+    try { (await lrcGet(p)).forEach(x => add(Object.assign(x, { src: 'LRCLIB' }))); } catch (e) {}
     if (seen.size >= 3) break;
   }
+  if (seen.size < 3) { const o = await ovhGet(base, artist) || (noAcc(base) !== base ? await ovhGet(noAcc(base), noAcc(artist)) : null); if (o) add(o); }
   const d = durOf();
   return Array.from(seen.values()).sort((a, b) => (!!b.syncedLyrics - !!a.syncedLyrics) || Math.abs((a.duration || 0) - d) - Math.abs((b.duration || 0) - d)).slice(0, 8);
 }
@@ -3282,8 +3301,8 @@ function pickLyrics(list) {
     s.innerHTML = `<div class="box" role="dialog" aria-modal="true" aria-labelledby="lrch"><h2 id="lrch">Paroles trouvées</h2>
       <p class="mute sm" style="margin-top:6px">Choisis la version qui correspond à ton audio : de préférence synchronisée et de même durée (${fmt(durOf())}). ${iaLines(W).length ? "Pour une autre version (remix, live), le texte est posé sur le calage de l'IA." : ''}</p>
       <ul class="lrcl">${list.map((x, i) => { const P = lrcParse(x.syncedLyrics), first = (P.find(p => p.t) || {}).t || String(x.plainLyrics || '').split(/\n/).find(t => t.trim()) || '';
-        return `<li><button type="button" class="lrci" data-i="${i}"><span class="lrct"><b>${esc(x.trackName || '?')}</b><span>${esc(x.artistName || '')}${x.albumName ? ' · ' + esc(x.albumName) : ''}</span></span><span class="lrcm"><span class="sst ${x.syncedLyrics ? 'ok' : ''}">${x.syncedLyrics ? 'Synchronisées' : 'Texte seul'}</span>${x.duration ? `<span>${fmt(x.duration)} · ${esc(lrcDelta(x))}</span>` : ''}</span><span class="lrcp">${esc(first.slice(0, 90))}</span></button></li>`; }).join('')}</ul>
-      <p class="mute sm" style="margin:10px 0 0">Source : LRCLIB, base libre de paroles.</p>
+        return `<li><button type="button" class="lrci" data-i="${i}"><span class="lrct"><b>${esc(x.trackName || '?')}</b><span>${esc(x.artistName || '')}${x.albumName ? ' · ' + esc(x.albumName) : ''} · ${esc(x.src || 'LRCLIB')}</span></span><span class="lrcm"><span class="sst ${x.syncedLyrics ? 'ok' : ''}">${x.syncedLyrics ? 'Synchronisées' : 'Texte seul'}</span>${x.duration ? `<span>${fmt(x.duration)} · ${esc(lrcDelta(x))}</span>` : ''}</span><span class="lrcp">${esc(first.slice(0, 90))}</span></button></li>`; }).join('')}</ul>
+      <p class="mute sm" style="margin:10px 0 0">Sources : ${esc(Array.from(new Set(list.map(x => x.src || 'LRCLIB'))).join(', '))}.</p>
       <div class="acts"><button type="button" class="btn" data-x>Annuler</button></div></div>`;
     s.hidden = false; sheetResolve = res;
     s.querySelectorAll('[data-i]').forEach(b => b.addEventListener('click', () => { sheetResolve = null; closeSheet(); res(list[+b.dataset.i]); }));
@@ -3306,24 +3325,31 @@ async function netLyrics() {
 }
 document.addEventListener('click', e => { if (e.target.closest('[data-lynet]')) netLyrics(); else if (e.target.closest('#lylist [data-goto]')) { LY.mode = 'text'; renderLyrPanel(); } });
 // après les paroles posées par l'IA : si internet a la même chanson (synchronisée, même durée à 3 s près), on la préfère
-async function autoNetLyrics(S) {
-  const mine = S.lyrics && S.lyrics.lines; if (!mine || !S.title) return;
-  let list; try { list = await lrcSearch(S.title, S.artist); } catch (e) { return; }
-  if (W !== S || !S.lyrics || S.lyrics.lines !== mine) return; // chant changé ou paroles déjà touchées
-  const d = durOf(), same = list.find(x => x.syncedLyrics && x.duration && Math.abs(x.duration - d) <= 3);
-  const back = " Pour revenir à l'IA : Paroles › Tout le texte › « Reprendre les paroles de l'IA ».";
-  if (same) {
-    if (applyNetLyrics(same, true, 'sync')) toast(`Paroles exactes trouvées sur internet (« ${same.trackName} », ${same.artistName}) : elles remplacent celles de l'IA.` + back, 8000);
-    return;
-  }
-  // autre version (remix, live) : on corrige le texte de l'IA seulement si la plupart de ses lignes sont reconnues
-  for (const it of list.slice(0, 3)) {
-    const x = textOntoIA(lrcRef(it));
-    if (!x || x.n < 5 || x.hit < 0.5 * x.n) continue;
-    const r = applyNetLyrics(it, true, 'ia');
-    if (r) toast(`Paroles de l'IA corrigées avec le texte d'internet (« ${it.trackName} », ${it.artistName}) : ${r.hit} ligne${r.hit > 1 ? 's' : ''} sur ${r.n}.` + back, 8000);
-    return;
-  }
+/* Paroles d'un chant qui n'en a pas : internet d'abord (paroles synchronisées de même durée, à 3 s près),
+   sinon celles de l'IA, dont le texte est corrigé par internet si la plupart des lignes sont reconnues.
+   atSave : premier enregistrement (l'IA n'a pas encore tourné) : seulement internet. */
+async function autoLyrics(S, atSave) {
+  if (!S || W !== S || lyrLines().length || S.lyrBusy) return null;
+  S.lyrBusy = true;
+  try {
+    let list = []; if (S.title) { try { list = await lrcSearch(S.title, S.artist); } catch (e) {} }
+    if (W !== S || lyrLines().length) return null;
+    const d = durOf(), same = list.find(x => x.syncedLyrics && x.duration && Math.abs(x.duration - d) <= 3);
+    if (same && applyNetLyrics(same, true, 'sync')) {
+      toast(`Paroles trouvées sur internet et calées sur ton audio (« ${same.trackName} », ${same.artistName}).${atSave ? '' : " Celles de l'IA restent dans Paroles › Tout le texte."}`, 8000);
+      return 'net';
+    }
+    if (atSave || !iaLines(S).length || !applyIALyrics(true)) return null;
+    for (const it of list.slice(0, 3)) {
+      const x = textOntoIA(lrcRef(it));
+      if (!x || x.n < 5 || x.hit < 0.5 * x.n) continue;
+      const r = applyNetLyrics(it, true, 'ia');
+      if (r) { toast(`Paroles de l'IA corrigées avec le texte d'internet (« ${it.trackName} », ${it.artistName}) : ${r.hit} ligne${r.hit > 1 ? 's' : ''} sur ${r.n}.`, 8000); return 'ia+net'; }
+    }
+    const n = lyrLines().filter(l => l.t).length;
+    toast(`Pas de paroles trouvées sur internet : ${n} ligne${n > 1 ? 's' : ''} écrite${n > 1 ? 's' : ''} par l'IA. Vérifie-les, puis enregistre.`, 6000);
+    return 'ia';
+  } finally { S.lyrBusy = false; }
 }
 const isAudioFile = f => /^audio\//.test(f.type) || /\.(mp3|m4a|wav|ogg|oga|flac|aac)$/i.test(f.name);
 function makeSong(file, res, dur, peaks) {
