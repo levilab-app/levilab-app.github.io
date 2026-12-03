@@ -423,7 +423,7 @@ function renderHead() {
   if (!W) return;
   $('#stitle').textContent = W.title || 'Sans titre';
   $('#sartist').textContent = W.artist || `${keyLabel(W.key)} · ${Math.round(W.bpm)} BPM`;
-  $('#sinfo').innerHTML = (W.keys.length > 1 ? `<span>Tonalités <b>${esc(W.keys.map(keyShort).join(' → '))}</b></span>` : `<span>Tonalité <b>${esc(keyLabel(W.key))}</b></span>`) + `<span><b>${Math.round(W.bpm)}</b> BPM</span><span><b>${W.bpb}</b> temps par mesure</span><span>${esc(W.style)}</span><button type="button" class="lvchip" data-lvl title="Voir comment le niveau est calculé">Niveau <b>${esc(W.level)}</b>${W.levelSrc === 'manual' ? '' : ' · auto'}</button>` + (W.tuning ? `<span title="L'enregistrement n'est pas accordé sur La 440 : le piano et les accords joués s'alignent dessus">Accordage <b>${W.tuning > 0 ? '+' : ''}${W.tuning}</b> centièmes</span>` : '');
+  $('#sinfo').innerHTML = (W.keys.length > 1 ? `<span data-ed="tools">Tonalités <b>${esc(W.keys.map(keyShort).join(' → '))}</b></span>` : `<span data-ed="tools">Tonalité <b>${esc(keyLabel(W.key))}</b></span>`) + `<span data-ed="tools"><b>${Math.round(W.bpm)}</b> BPM</span><span data-ed="tools"><b>${W.bpb}</b> temps par mesure</span><span data-ed="infos">${esc(W.style)}</span><button type="button" class="lvchip" data-lvl title="Voir comment le niveau est calculé">Niveau <b>${esc(W.level)}</b>${W.levelSrc === 'manual' ? '' : ' · auto'}</button>` + (W.tuning ? `<span title="L'enregistrement n'est pas accordé sur La 440 : le piano et les accords joués s'alignent dessus">Accordage <b>${W.tuning > 0 ? '+' : ''}${W.tuning}</b> centièmes</span>` : '');
   const st = $('#sstate'), b = $('#bsave'), vb = $('#bverif');
   if (W.id && K.on) {
     const ids = [W.uid, W.ok ? W.okBy : null, W.majPar], t = [];
@@ -2397,6 +2397,12 @@ new MutationObserver(syncQuick).observe($('#bloop'), { attributes: true, attribu
 document.addEventListener('change', e => { if (e.target.closest && e.target.closest('#tpmore,#ttkey')) syncQuick(); });
 document.addEventListener('input', e => { if (e.target.id === 'tspeed') syncQuick(); });
 $('#binfo').addEventListener('click', () => openInfos(false));
+// Modifier : toucher la tonalité, le tempo ou les mesures ouvre directement leur réglage ; le style, les infos du chant
+$('#sinfo').addEventListener('click', e => {
+  const s = e.target.closest('[data-ed]'); if (!s || !W || travail() || !canWrite()) return;
+  if (s.dataset.ed === 'infos') { openInfos(false); return; }
+  if ($('#tools').hidden) $('#btools').click(); else $('#tools').scrollIntoView({ block: 'nearest', behavior: RM ? 'auto' : 'smooth' });
+});
 function setMore(open) { $('#tpmore').classList.toggle('open', open); $('.transport').classList.toggle('raise', open); $('#bmore').setAttribute('aria-expanded', String(open)); syncScrim(); if (open) anim($('#tpmore'), [{ transform: isPhone() ? 'translateY(60px)' : 'translateY(12px)', opacity: 0 }, { transform: 'none', opacity: 1 }], 220); }
 function syncScrim() { $('#scrim').hidden = !(isPhone() && $('#tpmore').classList.contains('open')); }
 $('#scrim').addEventListener('click', () => setMore(false));
