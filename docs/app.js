@@ -434,7 +434,7 @@ function renderHead() {
     const S = W; needNames(ids, () => { if (W === S) renderHead(); });
   }
   vb.textContent = W.ok ? 'Grille vérifiée ✓ (annuler)' : 'Marquer la grille vérifiée'; vb.setAttribute('aria-pressed', String(!!W.ok)); vb.disabled = !canWrite();
-  $('#bundo').disabled = $('#lyundo').disabled = !UNDO.length; $('#bundo2').hidden = $('#bredo').hidden = !UNDO.length && !REDO.length; $('#bundo2').disabled = !UNDO.length; $('#bredo').disabled = !REDO.length; $('#bvers').disabled = !W.id;
+  $('#bundo').disabled = $('#lyundo').disabled = !UNDO.length; $('#bundo2').hidden = $('#bredo').hidden = travail(); /* toujours là en Modifier, grisés s'il n'y a rien */ $('#bundo2').disabled = !UNDO.length; $('#bredo').disabled = !REDO.length; $('#bvers').disabled = !W.id;
   if (!canWrite()) { st.className = 'badge'; st.textContent = 'Lecture seule'; }
   else if (!W.id) { st.className = 'badge warn'; st.textContent = 'Pas encore enregistré'; }
   else if (W.dirty) { st.className = 'badge warn'; st.textContent = 'Modifié'; }
