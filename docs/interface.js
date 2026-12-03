@@ -84,7 +84,23 @@
   /* ---------- lecture en cours : le fond s'immobilise, les sons de l'interface se taisent ---------- */
   const pl = $('#tplay');
   const playing = () => !!(window.LVA && window.LVA.playing && window.LVA.playing());
-  if (pl) new MutationObserver(() => { root.dataset.playing = playing() ? '1' : '0'; }).observe(pl, { attributes: true, attributeFilter: ['aria-label'] });
+  if (pl) new MutationObserver(() => { root.dataset.playing = playing() ? '1' : '0'; wake(root.dataset.playing === '1'); }).observe(pl, { attributes: true, attributeFilter: ['aria-label'] });
+
+  /* ---------- écran allumé pendant la lecture (Wake Lock : Android, iPhone iOS 16.4+, ordinateurs) ----------
+     Demandé à chaque lecture, rendu à la pause ; le système le reprend quand on change d'appli : on le redemande au retour. */
+  let lock = null, want = false;
+  const awake = () => { root.dataset.awake = lock ? '1' : '0'; };
+  async function wake(on) {
+    want = on;
+    try {
+      if (on && !lock && 'wakeLock' in navigator && document.visibilityState === 'visible') {
+        const l = await navigator.wakeLock.request('screen');
+        if (!want) { l.release(); } else { lock = l; l.addEventListener('release', () => { if (lock === l) lock = null; awake(); }); }
+      } else if (!on && lock) { const l = lock; lock = null; await l.release(); }
+    } catch (e) { lock = null; } // refusé (économie d'énergie, navigateur ancien) : rien ne change
+    awake();
+  }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && want) wake(true); });
 
   /* ---------- sons de l'interface : fabriqués ici, très doux, jamais pendant un chant ---------- */
   let AC = null, OUT = null;

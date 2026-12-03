@@ -530,3 +530,7 @@ body[data-mode=play] .lyread p.on{font-weight:650}
 .sidep .iscr{display:none}
 .sidep .ictl{margin-top:4px}
 [data-device=desktop] body[data-mode=play] .stabs [data-tab=lyr]{display:none}
+/* ---------- voyant « Écran allumé » (pendant la lecture, si le téléphone l'accepte) ---------- */
+.awake{display:none}
+html[data-awake="1"] .transport .awake{display:inline-flex;align-items:center;gap:5px;position:absolute;right:16px;top:-30px;z-index:2;padding:4px 10px;border-radius:999px;font:650 11.5px var(--f);color:var(--ok);background:var(--g2);-webkit-backdrop-filter:blur(var(--blur)) saturate(var(--sat));backdrop-filter:blur(var(--blur)) saturate(var(--sat));box-shadow:inset 0 0 0 .5px var(--gl),var(--gsh);pointer-events:none}
+.awake svg.i{width:14px;height:14px;stroke-width:2}
