@@ -166,5 +166,5 @@
   if (tv) { tv.addEventListener('input', () => { UI.vol = +tv.value; saveUI(); }); tv.addEventListener('change', () => play('ok')); }
   syncUI(); fillAll();
 
-  window.LVUI = { play, toast: onToast };
+  window.LVUI = { play, toast: onToast, keyColor };
 })();

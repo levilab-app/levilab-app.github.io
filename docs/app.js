@@ -53,7 +53,7 @@ const PEAKRATE = 100;
 // même numéro de version que dans index.html, sinon le navigateur peut garder un ancien moteur
 const WORKERJS = (() => { const t = document.querySelector('script[src^="worker.js"]'); return t ? t.getAttribute('src') : 'worker.js'; })();
 
-const PF = { view:'grid', nota:'fr', zoom:90, speed:1, met:false, syn:false, simp:false, inst:'piano', oct:false, vol:0.9, dock:true, lab:'note', dcol:true, abc:'fr', metv:0.7, mets:'clic', meta:true, metb:1, metf:true, metseul:false, count:0, tr:false, tra:0.6, trz:1, trs:0.05, trn:2, jp:true, jb:true, jg:false, vp:0.7, vb:0.75, vg:0.7, sty:'plaque', real:true, anim:'auto' };
+const PF = { open:'ask', view:'grid', nota:'fr', zoom:90, speed:1, met:false, syn:false, simp:false, inst:'piano', oct:false, vol:0.9, dock:true, lab:'note', dcol:true, abc:'fr', metv:0.7, mets:'clic', meta:true, metb:1, metf:true, metseul:false, count:0, tr:false, tra:0.6, trz:1, trs:0.05, trn:2, jp:true, jb:true, jg:false, vp:0.7, vb:0.75, vg:0.7, sty:'plaque', real:true, anim:'auto' };
 try { const l = JSON.parse(localStorage.getItem('levilab-prefs') || '{}'); if (l && typeof l === 'object') Object.keys(PF).forEach(k => { if (typeof l[k] === typeof PF[k]) PF[k] = l[k]; }); } catch (e) {}
 if (!['fr','en','deg'].includes(PF.nota)) PF.nota = 'fr';
 PF.abc = PF.nota === 'deg' ? (PF.abc === 'en' ? 'en' : 'fr') : PF.nota;
@@ -274,6 +274,8 @@ function canWrite() { return canOwn() || !!(W && K.on && K.partage); }
    par-dessus : pas de correction (editing() reste faux), pas de structure, de paroles, d'IA, d'enregistrement, d'annulation. */
 let MODE = 'edit';
 const travail = () => MODE === 'play';
+// changements faits par la personne (en Travailler, seule la grille posée automatiquement par l'IA peut être « non enregistrée »)
+const userDirty = () => !!(W && W.dirty && (!travail() || UNDO.length));
 const whoName = id => { if (id && id === K.uid) return 'toi'; const p = id ? PROF[id] : null; return (p && p.name) || 'un membre'; };
 // demande les noms qui manquent, puis rappelle fn
 function needNames(ids, fn) {
@@ -2187,6 +2189,8 @@ $('#tspd').addEventListener('click', () => { setSpeed(1); toast('Vitesse normale
 $('#tmet').addEventListener('change', e => { PF.met = e.target.checked; if (PF.met) ac(); schReset(audio.currentTime || 0); savePF(); syncMet(); });
 // réglages du métronome, du décompte et de l'entraînement
 function syncAnim() { $('#tanim').value = PF.anim; $('#tanimh').hidden = !(PF.anim === 'auto' && MQ_RM.matches); }
+$('#topen').addEventListener('change', e => { PF.open = e.target.value; savePF(); });
+syncOpen();
 $('#tanim').addEventListener('change', e => { PF.anim = e.target.value; savePF(); setRM(PF.anim); syncAnim(); });
 function syncMet() {
   $('#metbox').hidden = !PF.met; $('#trbox').hidden = !PF.tr; $('#ttr').checked = PF.tr; $('#tmetv').value = PF.metv; $('#tmeta').checked = PF.meta; $('#tmetf').checked = PF.metf; $('#tmetseul').checked = PF.metseul;
@@ -2547,9 +2551,44 @@ function fromDetail(x, uid, id, audioPath, ia) {
     dur: num(x.dur, 0), tuning: clamp(Math.round(num(x.tuning, 0)), -50, 50), created: num(x.created, 0), by: typeof x.by === 'string' ? x.by : null, dirty: false, named: true, file: null, peaks: null
   };
 }
-async function openFromLib(uid, id) {
+/* ---------- ouvrir un chant : « Travailler » ou « Modifier » ----------
+   Deux grandes cartes, sauf si le choix est retenu (PF.open) ou si la personne ne peut pas modifier ce chant. */
+const mayEdit = uid => !!(K.on && (uid === K.uid || K.owner || K.partage));
+const MICO = {
+  play: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg>',
+  edit: '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></svg>'
+};
+function askMode(s) {
+  return new Promise(res => {
+    const sh = $('#sheet'), kl = s ? nm(s.key.pc, s.key.mode === 'min' ? s.key.pc + 3 : s.key.pc) + (s.key.mode === 'min' ? 'm' : '') : '';
+    sh.innerHTML = `<div class="box mch" role="dialog" aria-modal="true" aria-labelledby="mchh">
+      <div class="mch-hd">${s ? `<span class="skey" aria-hidden="true"><b>${esc(kl)}</b><span>${Math.round(s.bpm)}</span></span>` : ''}<div><h2 id="mchh">${esc(s ? s.title : 'Ouvrir le chant')}</h2>${s ? `<p class="mute sm">${esc([s.artist, `${kl.replace(/m$/, '')} ${s.key.mode === 'min' ? 'mineur' : 'majeur'}`, Math.round(s.bpm) + ' BPM'].filter(Boolean).join(' · '))}</p>` : ''}</div></div>
+      <div class="mcards">
+        <button type="button" class="mcard mplay" data-m="play"><span class="mico">${MICO.play}</span><b>Travailler</b><span class="mdesc">Jouer et répéter. Rien ne peut être modifié par erreur.</span><span class="mtags"><i>Grille</i><i>Paroles</i><i>Boucle</i><i>Vitesse</i><i>Pistes</i></span></button>
+        <button type="button" class="mcard medit" data-m="edit"><span class="mico">${MICO.edit}</span><b>Modifier</b><span class="mdesc">Corriger les accords, la structure et les paroles, lancer l'IA, enregistrer.</span></button>
+      </div>
+      <label class="row sw mrem"><span>Retenir mon choix<small>Modifiable ensuite dans Pistes › Affichage › Ouverture des chants</small></span><input type="checkbox" id="mrem"></label>
+    </div>`;
+    sh.hidden = false; sheetResolve = res;
+    const k = sh.querySelector('.skey'); if (k && window.LVUI && LVUI.keyColor) LVUI.keyColor(k);
+    sh.querySelectorAll('[data-m]').forEach(b => b.addEventListener('click', () => {
+      const m = b.dataset.m;
+      if ($('#mrem').checked) { PF.open = m; savePF(); syncOpen(); toast(`Les chants s'ouvriront en « ${m === 'play' ? 'Travailler' : 'Modifier'} ». Pour changer : Pistes › Affichage.`, 4500); }
+      sheetResolve = null; closeSheet(); res(m);
+    }));
+    sh.querySelector('.mplay').focus();
+  });
+}
+async function openAsk(uid, id) {
   if (!K.on) return;
-  if (W && W.dirty && !(await askConfirm(`« ${W.title} » a des modifications non enregistrées. Les abandonner pour ouvrir un autre chant ?`, 'Abandonner'))) return;
+  const s = LIB.find(x => x.id === id);
+  const m = !mayEdit(uid) ? 'play' : PF.open === 'play' || PF.open === 'edit' ? PF.open : await askMode(s);
+  if (m) openFromLib(uid, id, m);
+}
+function syncOpen() { const o = $('#topen'); if (o) o.value = PF.open; }
+async function openFromLib(uid, id, mode) {
+  if (!K.on) return;
+  if (W && userDirty() && !(await askConfirm(`« ${W.title} » a des modifications non enregistrées. Les abandonner pour ouvrir un autre chant ?`, 'Abandonner'))) return;
   showLoading('Chargement du chant…');
   try {
     const row = await LV.getSong(id);
@@ -2561,7 +2600,8 @@ async function openFromLib(uid, id) {
     $('#loadmsg').textContent = "Chargement de l'audio…";
     let blob = await LV.download(song.audioPath);
     if (!/^audio\//.test(blob.type)) blob = new Blob([blob], { type: song.mime });
-    await setWorking(song, blob);
+    const was = MODE; MODE = mode === 'play' || !mayEdit(song.uid) ? 'play' : 'edit'; document.body.dataset.mode = MODE; // avant le premier affichage
+    try { await setWorking(song, blob); } catch (x) { MODE = was; document.body.dataset.mode = MODE; throw x; }
     location.hash = 'studio';
   } catch (e) { toast(e && e.u ? e.u : "Impossible d'ouvrir ce chant."); }
   finally { hideLoading(); }
@@ -3139,7 +3179,7 @@ async function importFile(file) {
   if (!file || IMPORTING) return;
   const msg = m => { $('#imsg').textContent = m; };
   if (!isAudioFile(file)) { msg("Ce fichier ne ressemble pas à un audio. Choisis un MP3, M4A, WAV, OGG ou FLAC."); return; }
-  if (W && W.dirty && !(await askConfirm(`« ${W.title} » a des modifications non enregistrées. Les abandonner pour importer un nouveau chant ?`, 'Abandonner'))) return;
+  if (W && userDirty() && !(await askConfirm(`« ${W.title} » a des modifications non enregistrées. Les abandonner pour importer un nouveau chant ?`, 'Abandonner'))) return;
   IMPORTING = true; $('#isteps').hidden = false; $('#ibar').hidden = false; setStep(0, 0.02); msg('');
   try {
     const ab = await file.arrayBuffer();
@@ -3174,7 +3214,7 @@ $('#lstat').addEventListener('change', e => { LF.stat = e.target.value; renderLi
 $('#lq').addEventListener('input', e => { LF.q = e.target.value; renderLib(); });
 $('#llevel').addEventListener('change', e => { LF.level = e.target.value; renderLib(); });
 $('#lsort').addEventListener('change', e => { LF.sort = e.target.value; renderLib(); });
-$('#lgrid').addEventListener('click', e => { const c = e.target.closest('[data-id]'); if (c) openFromLib(c.dataset.uid, c.dataset.id); });
+$('#lgrid').addEventListener('click', e => { const c = e.target.closest('[data-id]'); if (c) openAsk(c.dataset.uid, c.dataset.id); });
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 function cleanSum(s, uid, id, etat) {
   if (!s || typeof s !== 'object' || typeof id !== 'string' || !/^[\w-]{1,40}$/.test(id)) return null;

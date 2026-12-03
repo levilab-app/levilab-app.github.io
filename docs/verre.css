@@ -466,3 +466,26 @@ input[type=range]:disabled{opacity:.4;cursor:default}
 /* ---------- mode Travailler : tout ce qui modifie le chant disparaît (le verrou de app.js refuse aussi ces commandes) ---------- */
 body[data-mode=play] :is(#bsave,#sstate,.menuw,#bedit,#bdoubt,#bundo2,#bredo,#stedit,#stpan,#tools,#lymode,#lytext,#lyfix,#sia,#lyia,#ed,[data-lynet],[data-goto]){display:none!important}
 body[data-mode=play] .gch button.db:not(.cur){background:var(--surf);box-shadow:inset 0 0 0 .5px var(--line),0 1px 2px rgba(16,24,48,.05)}
+/* ---------- choix du mode à l'ouverture d'un chant : deux grandes cartes ---------- */
+.mch{width:min(640px,100%)}
+.mch-hd{display:flex;align-items:center;gap:14px;margin-bottom:16px}
+.mch-hd .skey{width:52px;height:52px;flex:none}
+.mch-hd h2{font:700 21px/1.2 var(--fd);letter-spacing:-.02em;margin:0}
+.mch-hd p{margin:2px 0 0}
+.mcards{display:grid;gap:12px}
+[data-device=desktop] .mcards{grid-template-columns:1fr 1fr}
+.mcard{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:4px;width:100%;padding:18px 18px 16px;border:0;border-radius:24px;text-align:left;cursor:pointer;color:var(--ink);background:color-mix(in srgb,var(--ink) 5%,transparent);box-shadow:inset 0 0 0 .5px var(--line);transition:transform var(--ts) var(--spring-pop),box-shadow .2s,background-color .2s}
+.mcard:hover{background:color-mix(in srgb,var(--ink) 7%,transparent)}
+.mcard:active{transform:scale(.97);transition-duration:.12s}
+.mcard::after{content:"";position:absolute;right:16px;top:20px;width:9px;height:9px;border:solid var(--dim);border-width:2px 2px 0 0;transform:rotate(45deg)}
+.mcard.mplay{box-shadow:inset 0 0 0 2px var(--acc),0 10px 26px -14px var(--acc)}
+.mico{display:grid;place-items:center;width:50px;height:50px;border-radius:15px;margin-bottom:8px;color:#fff}
+.mico svg.i{width:27px;height:27px;stroke-width:2}
+.mplay .mico{background:linear-gradient(150deg,var(--acc2),var(--acc));box-shadow:0 8px 18px -8px var(--acc)}
+.medit .mico{background:linear-gradient(150deg,#ffcc66,#d6921a);box-shadow:0 8px 18px -8px #d6921a}
+.mcard>b{font:700 21px/1.15 var(--fd);letter-spacing:-.02em}
+.mdesc{font-size:14.5px;color:var(--mute)}
+.mtags{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.mtags i{font:600 12px var(--f);padding:4px 9px;border-radius:99px;background:color-mix(in srgb,var(--ink) 7%,transparent);color:var(--mute)}
+.mrem{margin-top:14px}
+.mrem small{display:block;font-size:12.5px;color:var(--mute);font-weight:400}
