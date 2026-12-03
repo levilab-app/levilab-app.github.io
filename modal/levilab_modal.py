@@ -24,16 +24,6 @@ import time
 import modal
 
 VERSION = "ia-1.6"
-# créole haïtien : Omnilingual ASR de Meta (Apache 2.0), sur L4 car il lui faut ~17 Go de mémoire graphique.
-# Mesuré le 02/12/2026 sur « Mèsi bokou » : 85 % de mots justes contre 48 % pour Whisper (notes/revue-sans-contraintes.md).
-# Moteur créole (Omnilingual, carte L4, ≈ 6 centimes de plus par chant) : éteint le 03/12/2026 à la demande de Kensley,
-# les paroles viennent d'abord d'internet ; en créole, Whisper (déjà chargé, presque gratuit) donne le calage.
-# Mettre True pour le rallumer (rien d'autre à changer).
-CREOLE_ACTIF = False
-CREOLE_CARTE = "omniASR_LLM_7B_v2"  # 40 s au plus par morceau : on lui donne des phrases
-CREOLE_URL = "https://dl.fbaipublicfiles.com/mms/omniASR-LLM-7B-v2.pt"
-CREOLE_JETONS = "https://dl.fbaipublicfiles.com/mms/omniASR_tokenizer_written_v2.model"
-L4_PAR_SECONDE = 0.000222  # tarif Modal d'une L4, en dollars par seconde
 # piano et guitare : BS-RoFormer SW (6 pistes, nettement meilleur que htdemucs_6s, jugé « synthétique » par Kensley).
 # Poids sans licence déclarée et d'origine floue : choix de Kensley le 02/12/2026 pour un usage personnel.
 # À remplacer si l'appli devient publique ou commerciale. Serveur à part : l'analyse IA n'en dépend pas.
@@ -104,27 +94,6 @@ detail_image = (
     .apt_install("ffmpeg", "git")
     .pip_install("torch==2.13.0", BSR, "httpx==0.27.2")
     .run_function(_telecharger_bsr)
-)
-
-def _telecharger_creole():
-    # le modèle (30 Go) est mis dans l'image : sinon 12 minutes de téléchargement à chaque démarrage
-    import os
-
-    from fairseq2.assets.download_manager import StandardAssetDownloadManager
-    from fairseq2.utils.uri import Uri
-
-    m = StandardAssetDownloadManager(pathlib.Path(os.environ["FAIRSEQ2_CACHE_DIR"]))
-    m.download_model(Uri.maybe_parse(CREOLE_URL), CREOLE_CARTE, progress=False)
-    m.download_tokenizer(Uri.maybe_parse(CREOLE_JETONS), "omniASR_tokenizer_written_v2", progress=False)
-
-
-creole_image = (
-    modal.Image.debian_slim(python_version="3.11")
-    .apt_install("ffmpeg", "libsndfile1")
-    # fairseq2 0.6 exige torch 2.8 et numpy 1 ; torchaudio récent (CUDA 13) et pyarrow récent (numpy 2) plantent
-    .pip_install("torch==2.8.0", "torchaudio==2.8.0", "omnilingual-asr==0.2.0", "numpy==1.26.4", "pyarrow==20.0.0")
-    .env({"FAIRSEQ2_CACHE_DIR": "/modeles/fairseq2"})
-    .run_function(_telecharger_creole)
 )
 
 web_image = modal.Image.debian_slim(python_version="3.11").pip_install("fastapi[standard]==0.115.6", "httpx==0.27.2")
@@ -292,107 +261,6 @@ def _zones_chantees(actif, pas, duree):
     return fusion
 
 
-def _phrases(actif, pas, duree):
-    """Phrases chantées (début, fin) d'après les pauses de la voix : 1 à 10 s, comme des lignes de paroles."""
-    runs, i, n = [], 0, len(actif)
-    while i < n:
-        if actif[i]:
-            j = i
-            while j < n and actif[j]:
-                j += 1
-            runs.append([i * pas, j * pas])
-            i = j
-        else:
-            i += 1
-    fusion = []
-    for a, b in runs:  # un bout trop court se colle au précédent s'il est proche
-        if fusion and (b - a < 1.2 or fusion[-1][1] - fusion[-1][0] < 1.2) and a - fusion[-1][1] < 1.0 and b - fusion[-1][0] <= 10:
-            fusion[-1][1] = b
-        else:
-            fusion.append([a, b])
-    out = []
-    for a, b in fusion:
-        if b - a < 0.6:
-            continue
-        k = max(1, int((b - a) // 10) + (1 if (b - a) % 10 > 0.5 and b - a > 10 else 0))
-        for x in range(k):
-            out.append([round(max(0.0, a + (b - a) * x / k - 0.15), 2), round(min(duree, a + (b - a) * (x + 1) / k + 0.15), 2)])
-    return out
-
-
-def _groupes(phrases, max_s=25.0):
-    """Phrases voisines regroupées (25 s au plus) : le modèle comprend mieux avec plus de contexte."""
-    g = []
-    for a, b in phrases:
-        if g and b - g[-1][0][0] <= max_s and a - g[-1][-1][1] < 3.0:
-            g[-1].append([a, b])
-        else:
-            g.append([[a, b]])
-    return g
-
-
-def _sans_boucle(texte):
-    """Retire les boucles du modèle (« pa w pa w pa w… ») ; None si la ligne n'est presque qu'une boucle ou du bruit."""
-    w, out, i = texte.split(), [], 0
-    while i < len(w):
-        saut = 0
-        for k in range(1, min(5, len(w) - i) + 1):
-            u, r = w[i:i + k], 1
-            while w[i + r * k:i + (r + 1) * k] == u:
-                r += 1
-            if r >= 3:  # même bout de 1 à 5 mots au moins 3 fois de suite : on n'en garde qu'un
-                out += u
-                saut = r * k
-                break
-        if saut:
-            i += saut
-        else:
-            out.append(w[i])
-            i += 1
-    t = " ".join(out)
-    if not w or len(out) < 0.5 * len(w) or re.search(r"\d", t) or len(t) < 4:
-        return None
-    return t
-
-
-def _repartir(groupe, textes_phrases):
-    """Répartit le texte d'un groupe (le plus juste) entre ses phrases, en le calant sur le texte entendu
-    phrase par phrase (moins juste, mais bien placé) : mots communs alignés, les autres suivent leurs voisins."""
-    import difflib
-    import unicodedata
-
-    cle = lambda w: "".join(c for c in unicodedata.normalize("NFD", w.lower()) if unicodedata.category(c) != "Mn" and c.isalnum())
-    gw, pw, idx = (groupe or "").split(), [], []
-    for i, t in enumerate(textes_phrases):
-        for w in (t or "").split():
-            pw.append(w)
-            idx.append(i)
-    if not gw:
-        return list(textes_phrases)
-    lab = [None] * len(gw)
-    for a, b, n in difflib.SequenceMatcher(None, [cle(w) for w in gw], [cle(w) for w in pw], autojunk=False).get_matching_blocks():
-        for x in range(n):
-            lab[a + x] = idx[b + x]
-    if all(v is None for v in lab):  # rien en commun : au prorata du nombre de phrases
-        lab = [min(len(textes_phrases) - 1, i * len(textes_phrases) // len(gw)) for i in range(len(gw))]
-    der = None
-    for i in range(len(gw)):
-        if lab[i] is None:
-            lab[i] = der
-        else:
-            der = lab[i]
-    suiv = None
-    for i in range(len(gw) - 1, -1, -1):
-        if lab[i] is None:
-            lab[i] = suiv
-        else:
-            suiv = lab[i]
-    out = [[] for _ in textes_phrases]
-    for w, v in zip(gw, lab):
-        out[v or 0].append(w)
-    return [" ".join(o) for o in out]
-
-
 def _couverture(actif, pas, debut, fin):
     a, b = int(debut / pas), max(int(debut / pas) + 1, int(fin / pas))
     morceau = actif[a:b]
@@ -547,7 +415,7 @@ class Analyseur:
             par_temps.append((tag, cf, {((q - 1) % 12, "m" if q > 12 else ""): float(m[q]) for q in range(1, 25)}))
         return grille(beats, bpb, down, par_temps, duree)
 
-    def _analyser(self, audio: bytes, langue=None, etape=lambda e: None, diag=None, creole_mode="groupes"):
+    def _analyser(self, audio: bytes, langue=None, etape=lambda e: None, diag=None):
         import subprocess
         from concurrent.futures import ThreadPoolExecutor
 
@@ -621,35 +489,7 @@ class Analyseur:
         actif, pas = _activite_voix(v16)
         zones = _zones_chantees(actif, pas, len(v16) / 16000)
         lignes, langue_trouvee, moteur = [], langue, "whisper"
-        t["l4"] = 0.0
-        if CREOLE_ACTIF and zones and actif.mean() > 0.03 and (langue or "") == "ht":
-            # créole : Omnilingual (Meta) phrase par phrase ; Whisper reste le secours
-            try:
-                phrases = _phrases(actif, pas, len(v16) / 16000)
-                # Le modèle écrit mieux avec du contexte (morceaux de 25 s : 83 % de mots justes, contre 64 % phrase
-                # par phrase, mesuré sur « Mèsi bokou ») mais ne donne pas de temps. On fait donc les deux, en un seul
-                # passage : le texte vient des groupes, la place de chaque mot vient des phrases.
-                propre = lambda x: _sans_boucle(re.sub(r"\s+", " ", x or "").strip()) or ""
-                groupes = _groupes(phrases) if creole_mode == "groupes" else [[p] for p in phrases]
-                t1b = time.time()
-                # (ne pas appeler ces variables « g » : g contient la grille d'accords, une boucle l'écrasait en créole)
-                c = Creole().transcrire.remote(v16.tobytes(), phrases + [[grp[0][0], grp[-1][1]] for grp in groupes if len(grp) > 1])
-                t["l4"] = time.time() - t1b
-                par_phrase, par_groupe, k = c["textes"][:len(phrases)], iter(c["textes"][len(phrases):]), 0
-                for grp in groupes:
-                    tp = [propre(x) for x in par_phrase[k:k + len(grp)]]
-                    k += len(grp)
-                    bouts = _repartir(propre(next(par_groupe)), tp) if len(grp) > 1 else tp
-                    for (a, b), bout in zip(grp, bouts):
-                        if bout and not PHRASES_PARASITES.search(bout):
-                            lignes.append({"t": (bout[0].upper() + bout[1:])[:160], "s": a, "e": b})
-                moteur = "omnilingual"
-                if diag is not None:
-                    diag["phrases"] = phrases
-            except Exception as e:
-                print("ERREUR créole (Omnilingual), on garde Whisper", repr(e))
-                lignes = []
-        if zones and actif.mean() > 0.03 and moteur == "whisper":  # sinon : morceau instrumental, pas de paroles
+        if zones and actif.mean() > 0.03:  # sinon : morceau instrumental, pas de paroles
             if not langue_trouvee:
                 langue_trouvee = _choisir_langue(self.whisper, v16, actif, pas)
             torch.manual_seed(0)  # mêmes paroles à chaque analyse du même chant
@@ -741,7 +581,7 @@ class Analyseur:
                 "paroles_moteur": res.get("moteur", "whisper"),
                 "duree": round(res["duree"], 2),
                 "secondes": round(secondes, 1),
-                "cout_centimes": round((secondes * T4_PAR_SECONDE + res["t"].get("l4", 0) * L4_PAR_SECONDE) * 100, 2),
+                "cout_centimes": round(secondes * T4_PAR_SECONDE * 100, 2),
                 "fini": int(time.time() * 1000),
             }
             if garde:
@@ -769,7 +609,7 @@ class Analyseur:
         return res
 
     @modal.method()
-    def tester_titre(self, titre: str, langue=None, creole_mode="groupes"):
+    def tester_titre(self, titre: str, langue=None):
         """Essai sans rien écrire sur un chant de la bibliothèque, trouvé par son titre (lecture seule)."""
         import httpx
 
@@ -781,7 +621,7 @@ class Analyseur:
             raise ValueError(f"{len(vus)} chant(s) trouvé(s) pour « {titre} »")
         a = httpx.get(f"{url}/storage/v1/object/audio/{vus[0]['audio_path']}", headers=h, timeout=120)
         a.raise_for_status()
-        res = self._analyser(a.content, langue, creole_mode=creole_mode)
+        res = self._analyser(a.content, langue)
         res.pop("pistes")
         res["chargement"] = self.chargement
         return res
@@ -971,29 +811,6 @@ class Separateur:
         if not rendre_pistes:
             res.pop("pistes")
         return res
-
-
-@app.cls(image=creole_image, gpu="L4", timeout=600, scaledown_window=60, max_containers=1)
-class Creole:
-    """Paroles en créole haïtien : Omnilingual ASR 7B (Meta), sur des phrases de moins de 40 s."""
-
-    @modal.enter()
-    def charger(self):
-        from omnilingual_asr.models.inference.pipeline import ASRInferencePipeline
-
-        t0 = time.time()
-        self.pipe = ASRInferencePipeline(model_card=CREOLE_CARTE)
-        self.chargement = time.time() - t0
-
-    @modal.method()
-    def transcrire(self, v16: bytes, phrases: list):
-        import numpy as np
-
-        x = np.frombuffer(v16, dtype=np.float32)
-        morceaux = [{"waveform": x[int(a * 16000): int(b * 16000)].copy(), "sample_rate": 16000} for a, b in phrases]
-        t0 = time.time()
-        textes = self.pipe.transcribe(morceaux, lang=["hat_Latn"] * len(morceaux), batch_size=8) if morceaux else []
-        return {"textes": textes, "secondes": round(time.time() - t0, 1), "chargement": round(self.chargement, 1)}
 
 
 @app.function(image=web_image, secrets=[secret], max_containers=1)
@@ -1196,19 +1013,19 @@ def diag(chemin: str, langue: str = "", sortie: str = "diag.json"):
     print(f"sans filtre : {len(d['sans_filtre'])} segments · rapport complet : {sortie}")
 
 
-# Paroles d'un chant de la bibliothèque avec le vrai moteur, sans rien écrire (créole : Omnilingual sur L4) :
+# Paroles d'un chant de la bibliothèque avec le vrai moteur, sans rien écrire :
 #   py -m modal run levilab_modal.py::essai_paroles --titre bokou --langue ht --sortie paroles.json
 @app.local_entrypoint()
-def essai_paroles(titre: str, langue: str = "", sortie: str = "paroles.json", creole_mode: str = "groupes"):
+def essai_paroles(titre: str, langue: str = "", sortie: str = "paroles.json"):
     import json
 
     t0 = time.time()
-    r = Analyseur().tester_titre.remote(titre, langue or None, creole_mode)
+    r = Analyseur().tester_titre.remote(titre, langue or None)
     pathlib.Path(sortie).write_text(json.dumps({k: r[k] for k in ("lignes", "langue", "moteur", "t", "duree")}, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"{titre} · {r['duree']:.0f} s · langue {r['langue']} · moteur {r['moteur']} · {len(r['lignes'])} lignes · vu du PC {time.time() - t0:.0f} s")
     for k, v in r["t"].items():
         print(f"  {k:12s} {v:6.1f} s")
-    cout = r["t"]["total"] * T4_PAR_SECONDE + r["t"].get("l4", 0) * L4_PAR_SECONDE
+    cout = r["t"]["total"] * T4_PAR_SECONDE
     print(f"  coût ≈ {cout * 100:.2f} centime(s) (hors démarrage des serveurs)")
     for l in r["lignes"]:
         print(f"   {l['s']:7.2f}  {l['t']}")
