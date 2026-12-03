@@ -77,7 +77,10 @@ let W = null;          // chant ouvert dans le studio
 let SAVING = false;
 const PROF = {}; // noms des membres (cache, pour ne pas les redemander à chaque frappe dans la recherche)
 let TR = 0;            // transposition d'affichage
-let UNDO = [];
+/* historique : un par page (g = grille : accords, temps, tonalités, structure ; l = paroles), voir pushUndo */
+const H = { g: { u: [], r: [] }, l: { u: [], r: [] } };
+const hasUndo = () => !!(H.g.u.length || H.l.u.length);
+function histReset() { H.g = { u: [], r: [] }; H.l = { u: [], r: [] }; }
 // compte : on = connecté ET membre ; owner = rôle admin
 const K = { on:false, uid:null, role:null, owner:false, nom:'', email:'', unwatch:null, partage:false };
 const CLOUD = !!(window.LV && window.LV.ready);
@@ -306,7 +309,7 @@ function canWrite() { return canOwn() || !!(W && K.on && K.partage); }
 let MODE = 'edit';
 const travail = () => MODE === 'play';
 // changements faits par la personne (en Travailler, seule la grille posée automatiquement par l'IA peut être « non enregistrée »)
-const userDirty = () => !!(W && W.dirty && (!travail() || UNDO.length));
+const userDirty = () => !!(W && W.dirty && (!travail() || hasUndo()));
 const whoName = id => { if (id && id === K.uid) return 'toi'; const p = id ? PROF[id] : null; return (p && p.name) || 'un membre'; };
 // demande les noms qui manquent, puis rappelle fn
 function needNames(ids, fn) {
@@ -316,10 +319,31 @@ function needNames(ids, fn) {
 }
 function markDirty() { if (!W) return; W.dirty = true; renderHead(); }
 const snap = ch => JSON.stringify({ beats: W.beats, down: W.down, bpb: W.bpb, bpm: W.bpm, chords: ch || W.chords, key: W.key, keys: W.keys, sections: W.sections, lyrics: W.lyrics });
-let REDO = [];
-function pushUndo() { pendDrop(true); UNDO.push(snap()); if (UNDO.length > 200) UNDO.shift(); REDO = []; }
-function undo() { if (!W || travail()) return; if (PEND || secDirty()) { pendDrop(true); return; } if (SECM) secClose(); if (!UNDO.length) return; REDO.push(snap()); Object.assign(W, JSON.parse(UNDO.pop())); TL.sel = -1; markDirty(); refreshAll(); toast('Modification annulée', 1500); }
-function redo() { if (!W || travail()) return; if (PEND || secDirty()) { pendDrop(true); return; } if (SECM) secClose(); if (!REDO.length) return; UNDO.push(snap()); Object.assign(W, JSON.parse(REDO.pop())); TL.sel = -1; markDirty(); refreshAll(); toast('Modification rétablie', 1500); }
+/* Chaque page annule seulement ce qui a été fait sur elle : « Annuler » de la grille ne touche jamais aux paroles, et l'inverse.
+   Une entrée garde les champs concernés et les temps du moment (_b) : les paroles sont posées sur des temps, donc si les temps
+   ont changé entre-temps (tempo ×2, ré-analyse), on les recale à la même seconde au lieu de les déplacer. */
+const HF = { g: ['beats', 'down', 'bpb', 'bpm', 'chords', 'key', 'keys', 'sections'], l: ['lyrics'] };
+const sameBeats = (a, b) => a === b || (!!a && !!b && a.length === b.length && a.every((x, i) => x === b[i]));
+function snapOf(f, over) { const o = { _b: W.beats }; f.forEach(k => { o[k] = over && k in over ? over[k] : W[k]; }); return JSON.stringify(o); }
+function remapLyr(from) { if (!from) return; lyrLines().forEach(l => { if (l.b != null && from[l.b] != null) l.b = nearestBeat(from[l.b]); }); }
+function histRestore(e) {
+  const o = JSON.parse(e.s), before = W.beats;
+  e.f.forEach(k => { W[k] = o[k]; });
+  if (e.f.includes('lyrics')) { if (!sameBeats(o._b, W.beats)) remapLyr(o._b); }
+  else if (!sameBeats(before, W.beats)) remapLyr(before);
+}
+function histPush(sc, e) { const h = H[sc]; h.u.push(e); if (h.u.length > 200) h.u.shift(); h.r = []; }
+function pushUndo(sc, f) { sc = sc || 'g'; if (sc === 'g') pendDrop(true); f = f || HF[sc]; histPush(sc, { f, s: snapOf(f) }); }
+const undoScope = () => W && $('#sbody').dataset.tab === 'lyr' ? 'l' : 'g';
+const UNAME = { g: 'Grille', l: 'Paroles' };
+function histStep(sc, back) {
+  if (!W || travail()) return; sc = sc || undoScope();
+  if (sc === 'g') { if (PEND || secDirty()) { pendDrop(true); return; } if (SECM) secClose(); }
+  const h = H[sc], from = back ? h.u : h.r, to = back ? h.r : h.u; if (!from.length) { toast(`${UNAME[sc]} : rien à ${back ? 'annuler' : 'rétablir'}.`, 1500); return; }
+  const e = from.pop(); to.push({ f: e.f, s: snapOf(e.f) }); histRestore(e);
+  TL.sel = -1; if (sc === 'l') LY.sel = -1; markDirty(); refreshAll(); toast(`${UNAME[sc]} : modification ${back ? 'annulée' : 'rétablie'}`, 1500);
+}
+const undo = sc => histStep(sc, true), redo = sc => histStep(sc, false);
 
 /* ---------- garde-fous : rien n'est gardé sans « Appliquer » ---------- */
 let PEND = null; // changement d'accord en préparation : { base, sel }
@@ -338,7 +362,7 @@ async function pendApply() {
   const c = W.chords[TL.sel], o = base[PEND.sel], lab = o && clab(o) !== clab(c) ? `${clab(o)} → ${clab(c)}` : 'Durée modifiée';
   if (ED.all && n > 1 && !(await askConfirm(`Changer ${n} accords d'un coup (${lab}) ?`, `Changer les ${n}`, null, true))) return;
   if (!PEND) return;
-  UNDO.push(snap(base)); if (UNDO.length > 200) UNDO.shift(); REDO = []; PEND = null; ED.all = null; ED.t = performance.now();
+  histPush('g', { f: HF.g, s: snapOf(HF.g, { chords: base }) }); PEND = null; ED.all = null; ED.t = performance.now();
   markDirty(); preview(false); $$('#gridv .sel').forEach(x => okPop(x)); toast(`${lab}${n > 1 && !/^Dur/.test(lab) ? ` (${n} accords)` : ''} : appliqué.`, 2000);
 }
 // point de départ de la séance (ouverture ou dernier enregistrement)
@@ -368,7 +392,7 @@ async function abandon() {
   const ch = changesOf().filter(x => !/^Nouvelle grille/.test(x));
   if (!ch.length) { toast("Tu n'as rien changé depuis l'ouverture ou le dernier enregistrement.", 3000); return; }
   if (!(await askConfirm("Abandonner tes corrections et revenir à l'ouverture du chant (ou au dernier enregistrement) ?", 'Abandonner', ch))) return;
-  const s = W.start; pushUndo(); Object.assign(W, JSON.parse(s.s), { ok: s.ok, okBy: s.okBy, okAt: s.okAt, auto: s.av, tuning: s.tuning }); W.dirty = s.dirty; TL.sel = -1; LY.sel = -1; refreshAll(); toast('Corrections abandonnées. « Annuler » les remet.', 3500);
+  const s = W.start; pushUndo(); pushUndo('l'); Object.assign(W, JSON.parse(s.s), { ok: s.ok, okBy: s.okBy, okAt: s.okAt, auto: s.av, tuning: s.tuning }); W.dirty = s.dirty; TL.sel = -1; LY.sel = -1; refreshAll(); toast('Corrections abandonnées. « Annuler » les remet.', 3500);
 }
 // versions du chant gardées sur cet appareil : à l'ouverture et à chaque enregistrement
 const HIST = 'levilab-versions';
@@ -393,13 +417,13 @@ function openVersions() {
     const v = L[+b.dataset.v]; closeSheet();
     if (!(await askConfirm("Reprendre cette version ? Elle remplace la grille et les paroles à l'écran (tu pourras annuler).", 'Reprendre', null, true))) return;
     try {
-      const x = fromDetail(v.d, W.uid, W.id, W.audioPath, W.ia); pushUndo();
+      const x = fromDetail(v.d, W.uid, W.id, W.audioPath, W.ia); pushUndo(); pushUndo('l');
       ['beats', 'down', 'bpb', 'bpm', 'chords', 'key', 'keys', 'sections', 'lyrics', 'tuning'].forEach(k => { W[k] = x[k]; });
       W.ok = false; TL.sel = -1; LY.sel = -1; loopOff(); markDirty(); refreshAll(); toast("Version reprise à l'écran. Enregistre pour la partager.", 4000);
     } catch (e) { toast('Cette version est illisible.'); }
   }));
 }
-window.addEventListener('beforeunload', e => { if (W && (PEND || secDirty() || (W.dirty && UNDO.length))) { e.preventDefault(); e.returnValue = ''; } });
+window.addEventListener('beforeunload', e => { if (W && (PEND || secDirty() || (W.dirty && hasUndo()))) { e.preventDefault(); e.returnValue = ''; } });
 
 /* ---------- niveau automatique ---------- */
 const KSIG = [0, 5, 2, 3, 4, 1, 6, 1, 4, 3, 2, 5]; // nombre d'altérations de chaque tonalité majeure
@@ -465,7 +489,7 @@ function renderHead() {
     const S = W; needNames(ids, () => { if (W === S) renderHead(); });
   }
   vb.textContent = W.ok ? 'Grille vérifiée ✓ (annuler)' : 'Marquer la grille vérifiée'; vb.setAttribute('aria-pressed', String(!!W.ok)); vb.disabled = !canWrite();
-  $('#bundo').disabled = $('#lyundo').disabled = !UNDO.length; $('#bundo2').hidden = $('#bredo').hidden = travail(); /* toujours là en Modifier, grisés s'il n'y a rien */ $('#bundo2').disabled = !UNDO.length; $('#bredo').disabled = !REDO.length; $('#bvers').disabled = !W.id;
+  $('#bundo').disabled = !hasUndo(); $('#lyundo').disabled = !H.l.u.length; $('#bundo2').hidden = $('#bredo').hidden = travail(); /* toujours là en Modifier, grisés s'il n'y a rien */ $('#bundo2').disabled = !H.g.u.length; $('#bredo').disabled = !H.g.r.length; $('#bvers').disabled = !W.id;
   if (!canWrite()) { st.className = 'badge'; st.textContent = 'Lecture seule'; }
   else if (!W.id) { st.className = 'badge warn'; st.textContent = 'Pas encore enregistré'; }
   else if (W.dirty) { st.className = 'badge warn'; st.textContent = 'Modifié'; }
@@ -1466,7 +1490,7 @@ $('#tools').addEventListener('click', e => {
   const t = e.target.closest('[data-t]'); if (!t || !W) return;
   const a = t.dataset.t;
   if (a === 'close') return setTools(false, true);
-  if (a === 'undo') return undo();
+  if (a === 'undo') return undo('g');
   if (a === 'kdel') { const i = +t.dataset.i; if (i > 0) askConfirm('Supprimer cette modulation ?', 'Supprimer').then(y => { if (y && W.keys[i]) retime(() => { W.keys.splice(i, 1); normKeys(); }); }); return; }
   if (a === 'reanalyse') return reanalyse('');
   const all = { x2: 'Doubler le tempo de toute la grille ?', d2: 'Diviser par deux le tempo de toute la grille ?', dl: 'Avancer le premier temps de toutes les mesures ?', dr: 'Reculer le premier temps de toutes les mesures ?' }[a];
@@ -1686,7 +1710,7 @@ $('#lymode').addEventListener('click', e => { const b = e.target.closest('[data-
 function commitText() {
   if (!W || LY.mode !== 'text') return -1;
   const v = $('#lyta').value; if (v.trim() === LY.src.trim()) return -1;
-  pushUndo(); LY.src = v; const n = setLyricsText(v); lyrShow();
+  pushUndo('l'); LY.src = v; const n = setLyricsText(v); lyrShow();
   return n;
 }
 function commitLine() {
@@ -1694,10 +1718,10 @@ function commitLine() {
   const l = lyrLines()[+ta.dataset.i], t = ta.value.replace(/\s+/g, ' ').trim().slice(0, 160);
   if (!l || LY.sel !== +ta.dataset.i || l.t === t) return;
   if (!t) { ta.value = l.t; return; } // une ligne se retire avec « Supprimer »
-  pushUndo(); l.t = t; markDirty(); lyrShow();
+  pushUndo('l'); l.t = t; markDirty(); lyrShow();
 }
 function lyrShow() { NOW.li = -2; renderGrid(); updateNow(true); TL.need = true; }
-function lyrDo(fn) { pushUndo(); fn(lyrLines()); markDirty(); lyrShow(); renderLyrPanel(); }
+function lyrDo(fn) { pushUndo('l'); fn(lyrLines()); markDirty(); lyrShow(); renderLyrPanel(); }
 $('#lyta').addEventListener('change', commitText);
 $('#lysave').addEventListener('click', () => {
   if (!W) return; commitText(); const n = lyrLines().filter(l => isSung(l) && l.b == null).length;
@@ -1758,7 +1782,7 @@ function lyrAct(a) {
     }); toast('Ligne supprimée. « Annuler » la remet.', 3000);
   });
 }
-$('#lyundo').addEventListener('click', () => { commitLine(); undo(); });
+$('#lyundo').addEventListener('click', () => { commitLine(); undo('l'); });
 $('#lymorebtn').addEventListener('click', () => { LY.more = !LY.more; renderLyrPanel(); });
 $('#lytapx').addEventListener('click', () => { if (LY.tap) $('#lytapon').click(); });
 $('#lytapon').addEventListener('click', () => {
@@ -1827,7 +1851,7 @@ async function autoSync(all) {
     const lines = idx.map((i, k) => { const l = L[i], nx = L[i + 1]; return { syl: sylOf(l.t), brk: !nx || !nx.t || SECRE.test(nx.t), at: (l.b != null && !all) ? bt(l.b) : null }; });
     const path = window.KadansAlign(v.cands, lines, { dur: W.dur || audio.duration || 0, act: v.act, fps: v.fps });
     if (!path || path.every(x => x == null)) { toast("Je n'ai pas réussi à repérer la voix sur ce chant : cale les lignes à la main.", 5000); return; }
-    pushUndo();
+    pushUndo('l');
     let n = 0; idx.forEach((i, k) => { const l = L[i]; if (lines[k].at != null || path[k] == null) return; l.b = nearestBeat(path[k] + 0.1); l.a = 1; n++; });
     LY.ptr = 0; markDirty(); lyrShow(); renderLyrPanel();
     toast(`${n} ligne${n > 1 ? 's' : ''} placée${n > 1 ? 's' : ''} d'après la voix : écoute pour vérifier.`, 5000);
@@ -1893,7 +1917,7 @@ $('#lystruct').addEventListener('click', async () => {
   if (secs[0].b >= W.bpb * 2) secs.unshift({ b: 0, name: 'Intro' }); else secs[0].b = 0;
   const lastLine = Math.max.apply(null, lyrLines().filter(l => l.b != null).map(l => l.b)), end = W.beats.length - 1;
   if (end - lastLine > W.bpb * 8) secs.push({ b: barStart(lastLine) + W.bpb * 2, name: 'Fin' });
-  pushUndo(); W.sections = secs.filter((s, i, a) => i === 0 || s.b > a[i - 1].b);
+  pushUndo('l', ['sections']); /* fait depuis la page Paroles : s'annule depuis la page Paroles */ W.sections = secs.filter((s, i, a) => i === 0 || s.b > a[i - 1].b);
   markDirty(); renderGrid(); TL.need = true; toast(`${W.sections.length} sections créées à partir des paroles`, 2500);
 });
 $('#lycopy').addEventListener('click', () => {
@@ -2408,7 +2432,7 @@ function askLeaveEdit() {
 async function switchMode(m) {
   if (!W || m === MODE) return;
   if (m === 'edit' && W.id && !mayEdit(W.uid)) { toast(K.on ? "Ce chant a été ajouté par quelqu'un d'autre : tu peux le travailler, pas le modifier." : needAccount(), 5000); return; }
-  if (m === 'play' && W.dirty && UNDO.length) {
+  if (m === 'play' && W.dirty && hasUndo()) {
     const r = await askLeaveEdit(); if (!r) return;
     if (r === 'save') { await doSave(false); if (W.dirty) return; } // enregistrement annulé ou refusé : on reste
   }
@@ -2462,7 +2486,7 @@ function setMenu(open) { if (open && $('#smenu').hidden) anim($('#smenu'), [{ tr
 $('#bmenu').addEventListener('click', e => { e.stopPropagation(); setMenu($('#smenu').hidden); });
 $('#smenu').addEventListener('click', () => setMenu(false));
 document.addEventListener('click', e => { if (!$('#smenu').hidden && !e.target.closest('.menuw')) setMenu(false); if (!isPhone() && $('#tpmore').classList.contains('open') && !e.target.closest('.transport')) setMore(false); });
-$('#bundo').addEventListener('click', undo); $('#bundo2').addEventListener('click', undo); $('#bredo').addEventListener('click', redo);
+$('#bundo').addEventListener('click', () => { if (undoScope() === 'l') commitLine(); undo(); }); $('#bundo2').addEventListener('click', () => undo('g')); $('#bredo').addEventListener('click', () => redo('g'));
 $('#babandon').addEventListener('click', abandon); $('#bvers').addEventListener('click', openVersions);
 $('#btools').addEventListener('click', () => setTools($('#tools').hidden));
 $('#bmore').addEventListener('click', () => setMore(!$('#tpmore').classList.contains('open')));
@@ -2646,7 +2670,7 @@ async function setWorking(song, blob) {
   W.shift = {}; W.stems = {}; W.stemBlob = {}; W.mx = null; MX.free(); MX.setSemi(0);
   audio.src = W.url; audio.playbackRate = PF.speed; audio.volume = PF.vol;
   try { el.preservesPitch = true; } catch (e) {}
-  UNDO = []; REDO = []; PEND = null; SECM = null; TL.sel = -1; TL.view = 0; TL.ez = null; TL.over = TL.ov = 0; TL.hold = false; SCR.on = false; SCR.mode = ''; PD = MD = null; TL.pps = (innerWidth < 640 && PF.zoom === 90) ? 55 : PF.zoom; LOOP.on = LOOP.in = false; LOOP.a = LOOP.b = 0; MINI.need = true; TR = 0;
+  histReset(); PEND = null; SECM = null; TL.sel = -1; TL.view = 0; TL.ez = null; TL.over = TL.ov = 0; TL.hold = false; SCR.on = false; SCR.mode = ''; PD = MD = null; TL.pps = (innerWidth < 640 && PF.zoom === 90) ? 55 : PF.zoom; LOOP.on = LOOP.in = false; LOOP.a = LOOP.b = 0; MINI.need = true; TR = 0;
   NOW.ci = -2; NOW.bi = -1; IV.prev = null; countStop(); SCH.last = -1; SCH.mt = -1; SCH.pv = null; LVSon.cancel(); if (PF.tr && TRN.done) { TRN.done = false; PF.speed = PF.tra; }
   if (!W.peaks) { try { const ab = await blob.arrayBuffer(); const buf = await ac().decodeAudioData(ab); W.peaks = peaksOf(buf); if (!W.dur) W.dur = buf.duration; } catch (e) {} }
   W.iaSeen = iaState(W.ia); W.detSeen = iaState(iaDet(W)); W.lyrSaved = W.id ? lyrSnap(W) : null;
@@ -2841,7 +2865,7 @@ function untouched(S) {
 }
 // après l'IA : la grille est refaite sur les pistes séparées, seulement si personne ne l'a retouchée
 // grille posée toute seule : elle devient le point de départ, « Annuler » ne la retire jamais par mégarde
-function autoApply(S, res) { const clean = !UNDO.length && !PEND; applyDetection(S, res); if (clean) { UNDO = []; REDO = []; markStart(true); renderHead(); } }
+function autoApply(S, res) { const clean = !hasUndo() && !PEND; applyDetection(S, res); if (clean) { histReset(); markStart(true); renderHead(); } }
 async function autoStems(S) {
   const g = iaGrid(S);
   if (g) { // le serveur a fait la grille : rien à calculer ici
@@ -3106,7 +3130,7 @@ function iaLines(S) {
 }
 function applyIALyrics(auto) {
   const lines = iaLines(W); if (!lines.length) return false;
-  if (!auto) pushUndo();
+  if (!auto) pushUndo('l');
   W.lyrics = { lines }; LY.ptr = 0; LY.sel = -1; LY.tap = false; NOW.li = -2;
   if (canOwn()) W.dirty = true; // chant d'un autre : les paroles s'affichent sans rien à enregistrer
   renderHead(); renderGrid(); updateNow(true); TL.need = true; if (!$('#lyr').hidden) { if (LY.mode === 'text' && auto) LY.mode = 'read'; renderLyrPanel(); }
@@ -3242,7 +3266,7 @@ function applyNetLyrics(it, auto, mode) {
   } else if (mode === 'sync') { const P = lrcParse(it.syncedLyrics); r.off = lrcOffset(P); lines = lrcLines(P, r.off); }
   else lines = plainLines(it.plainLyrics);
   if (!lines.some(l => l.t)) return null;
-  if (!auto) pushUndo();
+  if (!auto) pushUndo('l');
   W.lyrics = { lines }; LY.ptr = 0; LY.sel = -1; LY.tap = false; NOW.li = -2;
   if (auto ? canOwn() : canWrite()) W.dirty = true;
   renderHead(); renderGrid(); updateNow(true); TL.need = true; if (!$('#lyr').hidden) { if (LY.mode === 'text') LY.mode = mode === 'plain' ? 'fix' : 'read'; renderLyrPanel(); }
