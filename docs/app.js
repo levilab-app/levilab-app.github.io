@@ -3332,7 +3332,7 @@ function renderLib() {
   list.sort(LF.sort === 'title' ? (a, b) => a.title.localeCompare(b.title, 'fr') : LF.sort === 'bpm' ? (a, b) => a.bpm - b.bpm : (a, b) => b.created - a.created);
   if (!LIB.length) { grid.innerHTML = `<div class="empty"><h2>La bibliothèque est vide</h2><p>Importe le premier chant : il sera analysé, tu corriges la grille, puis il rejoint la base de toute l'équipe.</p><a class="btn pri" href="#importer">Importer le premier chant</a></div>`; return; }
   if (!list.length) { grid.innerHTML = `<div class="empty"><h2>Aucun chant trouvé</h2><p>Essaie un autre mot ou enlève un filtre.</p></div>`; return; }
-  const firstLib = !renderLib.seen && list.length; if (firstLib) renderLib.seen = true;
+  const firstLib = !renderLib.seen && list.length; if (firstLib) { renderLib.seen = true; setTimeout(() => { const x = $('#lgrid .songs.first'); if (x) x.classList.remove('first'); }, 1400); } // sinon l'entrée en cascade rejouait à chaque retour sur la page
   grid.innerHTML = `<div class="songs${firstLib ? ' first' : ''}">` + list.map((s, si) => {
     const kl = nm(s.key.pc, s.key.mode === 'min' ? s.key.pc + 3 : s.key.pc), run = s.etat === 'en_cours' || s.etat === 'en_attente';
     return `<button type="button" style="--i:${Math.min(si, 12)}" class="song" data-id="${esc(s.id)}" data-uid="${esc(s.uid)}"><span class="skey" aria-label="${esc(kl)} ${s.key.mode === 'min' ? 'mineur' : 'majeur'}, ${Math.round(s.bpm)} BPM"><b>${esc(kl)}${s.key.mode === 'min' ? 'm' : ''}</b><span>${Math.round(s.bpm)}</span></span><span><h3>${esc(s.title)}</h3><span class="sub" style="display:block">${s.artist ? esc(s.artist) + ' · ' : ''}${fmt(s.dur)} · <span data-who="${esc(s.uid)}"></span></span></span><span class="sst ${s.ok ? 'ok' : run ? 'run' : ''}">${s.ok ? 'Vérifié' : run ? 'IA…' : 'À vérifier'}</span></button>`;
@@ -3565,6 +3565,7 @@ function route() {
   if (was && was !== v) anim($('#v-' + v), v === 'studio' && isPhone() ? [{ transform: 'translateX(48px)', opacity: 0 }, { transform: 'none', opacity: 1 }] : [{ transform: 'translateY(8px)', opacity: 0 }, { transform: 'none', opacity: 1 }], 220);
   $$('.nav a, .tabbar a').forEach(a => { const on = a.dataset.v === v; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   if (v !== 'studio' && !audio.paused) audio.pause();
+  if (was === 'studio' && v !== 'studio') { clearTimeout(toast.t); $('#toast').classList.remove('on'); } // le message du chant ne reste pas sur la bibliothèque
   setMore(false); setMenu(false); syncSong(); window.scrollTo(0, 0);
   if (v === 'bibliotheque') $('#resume').hidden = !W;
   if (v === 'studio') renderStudio();

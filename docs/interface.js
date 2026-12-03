@@ -170,7 +170,7 @@
   /* ---------- apparition à ressort des panneaux ---------- */
   function pop(el, cls) { cls = cls || 'lvin'; if (!el || root.dataset.rm === '1') return; el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); setTimeout(() => el.classList.remove(cls), 650); }
   // changement de page (Chants, Ajouter, Studio, Academy)
-  $$('main>.view').forEach(v => new MutationObserver(() => { if (!v.hidden) pop(v.firstElementChild); }).observe(v, { attributes: true, attributeFilter: ['hidden'] }));
+  // (le changement de page est animé une seule fois, par route() dans app.js : une deuxième animation ici faisait trembler l'affichage)
   // fin d'une analyse : le bloc IA rebondit
   const sia = $('#sia');
   if (sia) { let was = ''; new MutationObserver(() => { const t = sia.textContent; if (/terminée|séparés|prêtes/i.test(t) && !/terminée|séparés|prêtes/i.test(was)) pop(sia, 'lvpop'); was = t; }).observe(sia, { childList: true, subtree: true }); }
