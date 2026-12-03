@@ -23,9 +23,13 @@ import time
 
 import modal
 
-VERSION = "ia-1.5.1"
+VERSION = "ia-1.6"
 # créole haïtien : Omnilingual ASR de Meta (Apache 2.0), sur L4 car il lui faut ~17 Go de mémoire graphique.
 # Mesuré le 02/12/2026 sur « Mèsi bokou » : 85 % de mots justes contre 48 % pour Whisper (notes/revue-sans-contraintes.md).
+# Moteur créole (Omnilingual, carte L4, ≈ 6 centimes de plus par chant) : éteint le 03/12/2026 à la demande de Kensley,
+# les paroles viennent d'abord d'internet ; en créole, Whisper (déjà chargé, presque gratuit) donne le calage.
+# Mettre True pour le rallumer (rien d'autre à changer).
+CREOLE_ACTIF = False
 CREOLE_CARTE = "omniASR_LLM_7B_v2"  # 40 s au plus par morceau : on lui donne des phrases
 CREOLE_URL = "https://dl.fbaipublicfiles.com/mms/omniASR-LLM-7B-v2.pt"
 CREOLE_JETONS = "https://dl.fbaipublicfiles.com/mms/omniASR_tokenizer_written_v2.model"
@@ -618,7 +622,7 @@ class Analyseur:
         zones = _zones_chantees(actif, pas, len(v16) / 16000)
         lignes, langue_trouvee, moteur = [], langue, "whisper"
         t["l4"] = 0.0
-        if zones and actif.mean() > 0.03 and (langue or "") == "ht":
+        if CREOLE_ACTIF and zones and actif.mean() > 0.03 and (langue or "") == "ht":
             # créole : Omnilingual (Meta) phrase par phrase ; Whisper reste le secours
             try:
                 phrases = _phrases(actif, pas, len(v16) / 16000)
