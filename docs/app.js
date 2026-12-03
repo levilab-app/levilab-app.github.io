@@ -2977,7 +2977,7 @@ function renderMix() {
   ${det ? `<section class="mxgrp" aria-label="Piano et guitare"><div class="mxgh"><b>Piano et guitare</b><span>Séparés des autres instruments</span></div>${dts.map(row).join('')}${gone.length ? `<p class="mxno">${goneTxt} dans ce chant : le peu qu'il en reste est dans « Autres instruments ».</p>` : ''}</section>` : ''}`;
 }
 $('#mixbox').addEventListener('click', e => {
-  const b = e.target.closest('button'); if (!b || !W) return;
+  const b = e.target.closest('.mxr button'); if (!b || !W) return; // (le menu des réglages a aussi un bouton : celui de la liste déroulante)
   const t = b.closest('.mxr').dataset.tk; mixTouch(M => { const k = 'mm' in b.dataset ? 'm' : 's'; M[k][t] = !M[k][t]; if (k === 's' && M.s[t]) M.m[t] = false; });
   const again = $(`#mixbox .mxr[data-tk="${t}"] [${'mm' in b.dataset ? 'data-mm' : 'data-ms'}]`); if (again) again.focus();
 });
@@ -3077,7 +3077,8 @@ function renderIA() {
   if (!W || !W.id || !CLOUD) { box.hidden = true; box.innerHTML = ''; $('#lyia').hidden = true; return; }
   const st = iaState(W.ia), ia = W.ia || {}, can = canOwn() && K.on;
   let h = '';
-  const run = (t, cls) => can && LV.modalReady ? `<div class="iarun">${langSel('')}<button type="button" class="btn${cls || ''}" data-ia="run">${t}</button></div>` : '';
+  const lg0 = IALANGS.some(([v]) => v && v === ia.langue) ? ia.langue : ''; // relancer garde la langue de la dernière analyse (sinon le créole repartait en anglais)
+  const run = (t, cls) => can && LV.modalReady ? `<div class="iarun">${langSel(lg0)}<button type="button" class="btn${cls || ''}" data-ia="run">${t}</button></div>` : '';
   if (st === 'fini') {
     const n = iaLines(W).filter(l => l.t).length;
     h = `<h3>Analyse IA</h3>
@@ -3377,6 +3378,7 @@ async function importFile(file) {
     const mono = await toMono(buf);
     const res = await runAnalysis(mono.samples, mono.sr, p => setStep(p < 0.32 ? 1 : p < 0.8 ? 2 : 3, 0.06 + 0.94 * p));
     setStep(4, 1);
+    MODE = 'edit'; document.body.dataset.mode = MODE; ED.on = null; // un chant importé s'ouvre en Modifier (sinon, après un chant ouvert en Travailler, pas de bouton Enregistrer)
     await setWorking(makeSong(file, res, buf.duration, peaks), file);
     msg('Analyse terminée.');
     location.hash = 'studio';
