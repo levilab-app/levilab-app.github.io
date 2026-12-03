@@ -2879,6 +2879,9 @@ function stemPath(S, t) {
 }
 const hasStem = (S, t) => !!stemPath(S, t);
 const hasDet = S => DETT.every(t => hasStem(S, t));
+// part d'un instrument dans le chant (mesurée par le serveur) : en dessous de 4 %, il n'y en a pas vraiment (You Say : guitare 1 %)
+const DETMIN = 0.04, DETX = ['piano', 'guitare'];
+const detHeard = (S, t) => { const p = (iaDet(S) || {}).part; return !p || typeof p[t] !== 'number' || p[t] >= DETMIN; };
 async function stemBlob(S, t) {
   if (S.stemBlob[t]) return S.stemBlob[t];
   let b = await LV.download(stemPath(S, t));
@@ -2891,9 +2894,12 @@ let SWAP = false; // passage d'un lecteur à l'autre : pas d'effet de pause
 const MIXN = { voix: ['Voix', 's2'], batterie: ['Batterie', 's3'], basse: ['Basse', 's1'], autres: ['Autres instruments', 's4'], musique: ['Musique', 's4'], piano: ['Piano', 's5'], guitare: ['Guitare', 'd6'], reste: ['Autres instruments', 's4'] };
 const mixTracks = S => hasStems(S) && hasStem(S, 'voix') ? (hasDet(S) ? ['voix', 'batterie', 'basse', 'piano', 'guitare', 'reste'] : ['voix', 'batterie', 'basse', 'autres']) : hasStem(S, 'voix') && hasStem(S, 'musique') ? ['voix', 'musique'] : [];
 const MIXP = [['orig', 'Original'], ['novox', 'Sans voix'], ['vox', 'Voix seule'], ['nodrum', 'Sans batterie'], ['nobass', 'Sans basse'], ['nopiano', 'Sans piano'], ['noguit', 'Sans guitare'], ['piano', 'Piano seul'], ['guit', 'Guitare seule']];
+// pistes montrées : un instrument absent n'a ni curseur ni réglage rapide, sa piste suit « Autres instruments » (rien ne se perd)
+const mixShown = S => mixTracks(S).filter(t => !DETX.includes(t) || detHeard(S, t));
+const mixLead = (S, t) => DETX.includes(t) && !detHeard(S, t) ? 'reste' : t;
 const MIXDO = { novox: ['m', 'voix'], vox: ['s', 'voix'], nodrum: ['m', 'batterie'], nobass: ['m', 'basse'], nopiano: ['m', 'piano'], noguit: ['m', 'guitare'], piano: ['s', 'piano'], guit: ['s', 'guitare'] };
 function mixState() { if (!W.mx) { W.mx = { v: {}, m: {}, s: {}, p: 'orig', load: '' }; mixTracks(W).forEach(t => { W.mx.v[t] = 1; }); } return W.mx; }
-function mixGains() { const M = mixState(), ts = MX.names, solo = ts.some(t => M.s[t]); MX.gains(ts.map(t => (solo ? !M.s[t] : M.m[t]) ? 0 : M.v[t] * M.v[t])); }
+function mixGains() { const M = mixState(), ts = MX.names, solo = mixShown(W).some(t => M.s[t]); MX.gains(ts.map(t => { const k = mixLead(W, t); return (solo ? !M.s[k] : M.m[k]) ? 0 : M.v[k] * M.v[k]; })); }
 async function mixOn() {
   const S = W, M = mixState(); if (M.load) return;
   if (MX.on && MX.names.join() === mixTracks(S).join()) { mixGains(); return; }
@@ -2929,15 +2935,20 @@ function mixPreset(p) {
 }
 function mixTouch(fn) { const M = mixState(); fn(M); M.p = 'perso'; renderMix(); mixOn(); }
 function renderMix() {
-  const box = $('#mixbox'), ts = W && W.id && CLOUD ? mixTracks(W) : []; box.hidden = !ts.length; if (!ts.length) { box.innerHTML = ''; return; }
+  const box = $('#mixbox'), ts = W && W.id && CLOUD ? mixShown(W) : []; box.hidden = !ts.length; if (!ts.length) { box.innerHTML = ''; return; }
   const M = mixState(), solo = ts.some(t => M.s[t]); ts.forEach(t => { if (M.v[t] == null) M.v[t] = 1; });
   if (document.activeElement && document.activeElement.matches('#mixbox input[type=range], #mixbox select') && box.children.length) { // pendant qu'on tire un curseur, on ne recrée pas la liste
     $$('#mixbox .mxr').forEach(r => { const t = r.dataset.tk; r.classList.toggle('off', solo ? !M.s[t] : !!M.m[t]); }); { const mp = $('#mxp'); if (mp && document.activeElement !== mp) mp.value = M.p; }
     const l = $('#mixload'); l.hidden = !M.load; l.querySelector('span:last-child').textContent = M.load; return;
   }
-  box.innerHTML = `<div class="mxhd"><h3>Mixeur</h3><select class="sel" id="mxp" aria-label="Réglages rapides du mixeur">${optsHTML(MIXP.filter(([k]) => k === 'orig' || ts.includes(MIXDO[k][1])).concat(M.p === 'perso' ? [['perso', 'Réglage perso']] : []), M.p)}</select></div>
+  const det = hasDet(W), dts = ts.filter(t => DETX.includes(t)), mts = ts.filter(t => !DETX.includes(t));
+  const pre = MIXP.filter(([k]) => k === 'orig' || ts.includes(MIXDO[k][1])), preM = pre.filter(([k]) => !MIXDO[k] || !DETX.includes(MIXDO[k][1])), preD = pre.filter(([k]) => MIXDO[k] && DETX.includes(MIXDO[k][1]));
+  const row = t => `<div class="mxr${(solo ? !M.s[t] : M.m[t]) ? ' off' : ''}" data-tk="${t}" style="--k:var(--${MIXN[t][1]})"><span class="mxn">${MIXN[t][0]}</span><button type="button" class="mxb" data-mm aria-pressed="${!!M.m[t]}" aria-label="Couper : ${MIXN[t][0]}">Muet</button><button type="button" class="mxb" data-ms aria-pressed="${!!M.s[t]}" aria-label="Écouter seul : ${MIXN[t][0]}">Solo</button><input type="range" min="0" max="1.25" step="0.01" value="${M.v[t]}" aria-label="Volume : ${MIXN[t][0]}"><i class="mxl"><b></b></i></div>`;
+  const gone = DETX.filter(t => !detHeard(W, t)), goneTxt = gone.length === 2 ? 'Ni piano ni guitare entendus' : gone[0] === 'guitare' ? 'Pas de guitare entendue' : 'Pas de piano entendu';
+  box.innerHTML = `<div class="mxhd"><h3>Mixeur</h3><select class="sel" id="mxp" aria-label="Réglages rapides du mixeur">${optsHTML(preM, M.p)}${preD.length ? `<optgroup label="Piano et guitare">${optsHTML(preD, M.p)}</optgroup>` : ''}${M.p === 'perso' ? optsHTML([['perso', 'Réglage perso']], M.p) : ''}</select></div>
   <div class="iahd" id="mixload"${M.load ? '' : ' hidden'}><span class="iaspin" aria-hidden="true"></span><span>${esc(M.load)}</span></div>
-  ${ts.map(t => `<div class="mxr${(solo ? !M.s[t] : M.m[t]) ? ' off' : ''}" data-tk="${t}" style="--k:var(--${MIXN[t][1]})"><span class="mxn">${MIXN[t][0]}</span><button type="button" class="mxb" data-mm aria-pressed="${!!M.m[t]}" aria-label="Couper : ${MIXN[t][0]}">Muet</button><button type="button" class="mxb" data-ms aria-pressed="${!!M.s[t]}" aria-label="Écouter seul : ${MIXN[t][0]}">Solo</button><input type="range" min="0" max="1.25" step="0.01" value="${M.v[t]}" aria-label="Volume : ${MIXN[t][0]}"><i class="mxl"><b></b></i></div>`).join('')}`;
+  ${mts.map(row).join('')}
+  ${det ? `<section class="mxgrp" aria-label="Piano et guitare"><div class="mxgh"><b>Piano et guitare</b><span>Séparés des autres instruments</span></div>${dts.map(row).join('')}${gone.length ? `<p class="mxno">${goneTxt} dans ce chant : le peu qu'il en reste est dans « Autres instruments ».</p>` : ''}</section>` : ''}`;
 }
 $('#mixbox').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || !W) return;
@@ -2992,7 +3003,8 @@ function detHTML(can) {
   const d = iaDet(W), st = iaState(d);
   if (!hasStems(W) || !hasStem(W, 'voix')) return '';
   const btn = t => can && LV.modalReady && LV.separer ? `<button type="button" class="btn" data-ia="det">${t}</button>` : '';
-  if (st === 'fini' && hasDet(W)) return `<div class="iadet"><span class="mute sm">Piano et guitare séparés : à régler dans le mixeur. Le piano reste approximatif.</span></div>`;
+  if (st === 'fini' && hasDet(W)) { const hp = detHeard(W, 'piano'), hg = detHeard(W, 'guitare');
+    return `<div class="iadet"><span class="mute sm">${hp && hg ? 'Piano et guitare séparés' : hp ? 'Piano séparé (pas de guitare entendue)' : hg ? 'Guitare séparée (pas de piano entendu)' : 'Ni piano ni guitare entendus dans ce chant'}${hp || hg ? ' : à régler dans le mixeur, onglet Pistes.' : '.'}${hp ? ' Le piano reste approximatif.' : ''}</span></div>`; }
   if (busy(st)) {
     const at = st === 'en_attente' ? 0 : Math.max(0, Object.keys(DETSTEP).indexOf(d.etape)) + 1;
     return `<div class="iadet"><div class="iahd"><span class="iaspin" aria-hidden="true"></span><span>${esc(st === 'en_attente' ? 'Démarrage du serveur (jusqu\'à une minute)' : (DETSTEP[d.etape] || 'Séparation en cours'))}…</span></div><div class="iaprog" aria-hidden="true">${Object.keys(DETSTEP).map((x, i) => `<i class="${i + 1 < at ? 'ok' : i + 1 === at ? 'on' : ''}"></i>`).join('')}</div></div>`;
@@ -3014,7 +3026,7 @@ function onIA() {
   const st = iaState(W.ia), was = W.iaSeen; W.iaSeen = st;
   const dst = iaState(iaDet(W)), dwas = W.detSeen; W.detSeen = dst;
   if (st === 'fini' && was === 'fini' && dst === 'fini' && busy(dwas)) {
-    mixReset(); toast('Piano et guitare séparés : ils sont dans le mixeur.', 4000);
+    mixReset(); { const hp = detHeard(W, 'piano'), hg = detHeard(W, 'guitare'); toast(hp && hg ? 'Piano et guitare séparés : ils sont dans le mixeur.' : hp ? 'Piano séparé, dans le mixeur. Pas de guitare entendue dans ce chant.' : hg ? 'Guitare séparée, dans le mixeur. Pas de piano entendu dans ce chant.' : 'Ni piano ni guitare entendus dans ce chant.', 4500); }
     const b = $('#stabs [data-tab=mix]'); if (b) b.classList.add('new');
   }
   if (st === 'fini' && was !== 'fini') {
@@ -3057,7 +3069,11 @@ $('#sia').addEventListener('click', e => {
   if (b.dataset.ia === 'run') startIA(W, false, $('#ialang') ? $('#ialang').value : '');
   else if (b.dataset.ia === 'grille') reanalyse('ia');
   else if (b.dataset.ia === 'chords') reanalyse(hasStems(W) ? 'pistes' : 'musique');
-  else if (b.dataset.ia === 'det') { b.disabled = true; startDet(W); }
+  else if (b.dataset.ia === 'det') {
+    const S = W; b.disabled = true;
+    askConfirm(`Séparer le piano et la guitare de « ${S.title || 'ce chant'} » ? Le serveur d'analyse (payant) travaille environ une minute, pour environ un centime. Les pistes arrivent ensuite dans le mixeur.`, 'Séparer', null, true)
+      .then(y => { if (y && W === S && !travail()) startDet(S); else if (b.isConnected) b.disabled = false; });
+  }
 });
 // paroles de l'IA ([{t, s, e}] en secondes) → lignes calées sur les temps, une ligne vide quand la pause dépasse 2,5 s
 function iaLines(S) {
