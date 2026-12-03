@@ -1678,7 +1678,6 @@ function renderLyrPanel() {
   $('#lytapon').setAttribute('aria-pressed', String(LY.tap)); $('#lytapon').textContent = LY.tap ? 'Arrêter le calage' : 'Caler en écoutant'; $('#lytapbar').hidden = !LY.tap; $('#lytapon').disabled = !L.some(isSung);
   $('#lymorebtn').setAttribute('aria-expanded', String(LY.more)); $('#lymore').hidden = !LY.more;
   $('#lyauto').hidden = !free; $('#lymot').hidden = !L.some(isSung); $('#lyauto').textContent = `Placer ${free > 1 ? 'les ' + free + ' lignes' : 'la ligne'} sans repère`;
-  $('#lyre').hidden = !L.some(isSung); $('#lyre').textContent = ia ? "Reprendre le calage de l'IA" : 'Tout recaler sur la voix';
   $('#lyback').hidden = !(sv && sv.some(l => l.t) && JSON.stringify(lyrFromSnap(sv)) !== JSON.stringify(L.map(l => { const o = { t: l.t, b: l.b }; if (l.a && l.b != null) o.a = 1; return o; })));
   $('#lyhint').textContent = LY.tap ? 'Lance la lecture et touche le bouton au moment où chaque ligne commence. Touche une ligne pour repartir de là.' : 'Touche une ligne pour corriger ses mots ou sa place. Les autres lignes ne bougent pas.';
   if (!L.some(l => l.t)) { $('#lylist').innerHTML = '<li class="none">Pas encore de paroles.<div class="acts" style="margin-top:10px"><button type="button" class="btn pri" data-lynet>Chercher sur internet</button><button type="button" class="btn" data-goto="text">Écrire ou coller le texte</button></div></li>'; return; }
@@ -1847,17 +1846,6 @@ $('#lytapon').addEventListener('click', () => {
 $('#lyback').addEventListener('click', async () => {
   if (!W || !W.lyrSaved || !(await askConfirm('Revenir aux paroles enregistrées dans la bibliothèque ? Tes changements de paroles non enregistrés seront retirés (tu pourras annuler).', 'Revenir'))) return;
   lyrDo(() => { W.lyrics = { lines: lyrFromSnap(W.lyrSaved) }; LY.sel = -1; LY.ptr = 0; LY.tap = false; }); toast('Paroles enregistrées remises.', 2500);
-});
-// garde le texte, reprend la place de chaque ligne d'après l'IA (ou, sans IA, d'après la voix)
-$('#lyre').addEventListener('click', async () => {
-  if (!W) return; const src = iaLines(W);
-  if (!src.length) { if (await askConfirm('Tout recaler remplace la place de toutes les lignes, même celles placées à la main (tu pourras annuler).', 'Recaler')) autoSync(true); return; }
-  const at = carryTiming(src, lyrLines().map(l => l.t)), n = at.filter(Boolean).length;
-  if (!n) { toast("Le texte est trop différent de celui de l'IA : rien n'a été changé.", 4000); return; }
-  if (!(await askConfirm(`Reprendre le calage de l'IA pour ${n} ligne${n > 1 ? 's' : ''} ? Les mots ne changent pas (tu pourras annuler).`, 'Reprendre'))) return;
-  lyrDo(L => L.forEach((l, i) => { if (at[i]) { l.b = at[i].b; l.a = 1; } }));
-  const m = lyrLines().filter(l => isSung(l)).length - n;
-  toast(`${n} ligne${n > 1 ? 's' : ''} recalée${n > 1 ? 's' : ''}${m > 0 ? `, ${m} laissée${m > 1 ? 's' : ''} où elle${m > 1 ? 's' : ''} étai${m > 1 ? 'en' : ''}t` : ''}.`, 4000);
 });
 function lyrTap() {
   if (!W || !LY.tap) return; const L = lyrLines();
@@ -2490,7 +2478,7 @@ $('#ioct').addEventListener('change', e => { PF.oct = e.target.checked; savePF()
 // en Travailler, ces commandes ne font rien, même si l'une restait visible par erreur
 document.addEventListener('click', e => {
   if (!travail()) return;
-  const t = e.target.closest('#bverif,#binfo,#btools,#bundo,#babandon,#bvers,#bundo2,#bredo,#bedit,#bdoubt,#stedit,#bsave,#lyia,#lyre,#lyback,#lyauto,#lymot,#lyclear,#lystruct,#lytapon,#lytap,[data-lynet],[data-goto],[data-ia],#lymode [data-m="fix"],#lymode [data-m="text"],#ed button');
+  const t = e.target.closest('#bverif,#binfo,#btools,#bundo,#babandon,#bvers,#bundo2,#bredo,#bedit,#bdoubt,#stedit,#bsave,#lyia,#lyback,#lyauto,#lymot,#lyclear,#lystruct,#lytapon,#lytap,[data-lynet],[data-goto],[data-ia],#lymode [data-m="fix"],#lymode [data-m="text"],#ed button');
   if (t) { e.preventDefault(); e.stopImmediatePropagation(); }
 }, true);
 // change de mode sans recharger le chant ni couper la lecture
