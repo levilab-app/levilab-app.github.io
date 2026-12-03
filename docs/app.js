@@ -1575,12 +1575,64 @@ function carryTiming(src, rows) {
   lcsPairs(O.map(l => key(l.t)), N.map(x => key(x.t))).concat([[O.length, N.length]]).forEach(([i, j]) => { hunk(oi, i, ni, j); if (i < O.length) give(j, O[i]); oi = i + 1; ni = j + 1; });
   return out;
 }
+/* Texte complet (collé ou d'internet) calé sur les lignes entendues par l'IA, sans rien fusionner ni réordonner.
+   Programmation dynamique dans l'ordre (un refrain répété garde ses deux places) : chaque ligne de l'IA couvre
+   0 à 3 lignes du texte, quand leurs mots se ressemblent assez ; les lignes non entendues sont placées entre leurs voisines,
+   au prorata des mots. Renvoie, pour chaque ligne du texte, { s: secondes } ou null. */
+function iaTimes(rows) {
+  const P = (W && W.ia && Array.isArray(W.ia.paroles) ? W.ia.paroles : []).filter(p => p && typeof p.t === 'string' && p.t.trim() && isFinite(+p.s)).map(p => ({ s: +p.s, e: isFinite(+p.e) ? Math.max(+p.s, +p.e) : +p.s, h: lrcNz(p.t) })).filter(p => p.h);
+  const N = []; rows.forEach((t, i) => { if (t && isSung({ t })) N.push({ i, w: lrcNz(t) }); });
+  const out = rows.map(() => null);
+  if (P.length < 2 || !N.length) return out;
+  P.forEach(p => { p.g = lrcTri(p.h); });
+  const win = (j, k) => { const w = N.slice(j, j + k).map(x => x.w).join(' '); return { w, g: lrcTri(w) }; };
+  const W3 = N.map((_, j) => [1, 2, 3].map(k => j + k <= N.length ? win(j, k) : null));
+  const sim = (pi, j, k) => { const p = P[pi], f = W3[j][k - 1]; if (!f || !f.w) return 0; if (lrcDice(p.g, f.g, p.h.length, f.w.length) < 0.3) return 0; return lrcRatio(p.h, f.w); };
+  const n = P.length, m = N.length, NEG = -1e9;
+  // D[i][j] : meilleur score avec les i premières lignes de l'IA et les j premières lignes du texte
+  const D = Array.from({ length: n + 1 }, () => new Float64Array(m + 1).fill(NEG)), B = Array.from({ length: n + 1 }, () => new Int8Array(m + 1));
+  D[0].fill(0);
+  for (let i = 1; i <= n; i++) {
+    D[i][0] = 0;
+    for (let j = 1; j <= m; j++) {
+      let best = D[i - 1][j], bk = 0; // ligne de l'IA ignorée (mal entendue, ou ad-lib)
+      if (D[i][j - 1] > best) { best = D[i][j - 1]; bk = -1; } // ligne du texte non entendue
+      for (let k = 1; k <= 3 && k <= j; k++) { const r = sim(i - 1, j - k, k); if (r < 0.5) continue; const v = D[i - 1][j - k] + (r - 0.45) * (1 + 0.15 * (k - 1)); if (v > best) { best = v; bk = k; } }
+      D[i][j] = best; B[i][j] = bk;
+    }
+  }
+  for (let i = n, j = m; i > 0 && j > 0;) {
+    const k = B[i][j];
+    if (k === 0) { i--; continue; }
+    if (k === -1) { j--; continue; }
+    const p = P[i - 1], parts = N.slice(j - k, j), tot = parts.reduce((a, x) => a + x.w.length, 0) || 1; let acc = 0;
+    parts.forEach(x => { out[x.i] = { s: p.s + (p.e - p.s) * acc / tot }; acc += x.w.length; });
+    i--; j -= k;
+  }
+  // lignes non entendues : entre leurs voisines placées, au prorata des mots
+  const words = x => Math.max(1, x.w.split(' ').length);
+  for (let a = 0; a < N.length;) {
+    if (out[N[a].i]) { a++; continue; }
+    let z = a; while (z < N.length && !out[N[z].i]) z++;
+    const prev = a > 0 ? out[N[a - 1].i] : null, next = z < N.length ? out[N[z].i] : null;
+    if (prev && next && next.s > prev.s) {
+      const seg = N.slice(a - 1, z), tot = seg.reduce((x, y) => x + words(y), 0); let acc = words(N[a - 1]);
+      for (let q = a; q < z; q++) { out[N[q].i] = { s: prev.s + (next.s - prev.s) * acc / tot, guess: 1 }; acc += words(N[q]); }
+    }
+    a = z;
+  }
+  return out;
+}
 // renvoie le nombre de lignes chantées qui n'ont pas de place dans la musique
 function setLyricsText(txt) {
   const rows = []; txt.replace(/\r/g, '').split('\n').map(s => s.trim().slice(0, 160)).slice(0, 400).forEach(t => { if (t || (rows.length && rows[rows.length - 1])) rows.push(t); });
   while (rows.length && !rows[rows.length - 1]) rows.pop();
-  const at = carryTiming(lyrLines(), rows);
-  W.lyrics = { lines: rows.map((t, i) => { const o = { t, b: at[i] ? at[i].b : null }; if (at[i] && at[i].a) o.a = 1; return o; }) };
+  const at = carryTiming(lyrLines(), rows), ia = iaTimes(rows);
+  W.lyrics = { lines: rows.map((t, i) => {
+    if (at[i] && !at[i].a) return { t, b: at[i].b }; // placée à la main : on n'y touche pas
+    if (ia[i]) return { t, b: nearestBeat(ia[i].s + 0.05), a: 1 };
+    const o = { t, b: at[i] ? at[i].b : null }; if (at[i] && at[i].a) o.a = 1; return o;
+  }) };
   LY.ptr = 0; LY.sel = -1; markDirty();
   return lyrLines().filter(l => isSung(l) && l.b == null).length;
 }
@@ -1846,6 +1898,17 @@ async function autoSync(all) {
   if (!W || AUTOSYNC) return;
   const L = lyrLines(), idx = []; L.forEach((l, i) => { if (isSung(l)) idx.push(i); });
   if (!idx.length) { toast("Ajoute d'abord les paroles dans « Tout le texte ».", 3000); return; }
+  // d'abord d'après les lignes entendues par l'IA : bien plus sûr que la voix seule (qui prenait l'intro pour du chant)
+  const T = iaTimes(L.map(l => (l && l.t) || '')), todo = idx.filter(i => all || L[i].b == null);
+  if (todo.some(i => T[i])) {
+    pushUndo('l'); let n = 0;
+    todo.forEach(i => { if (!T[i]) return; L[i].b = nearestBeat(T[i].s + 0.05); L[i].a = 1; n++; });
+    LY.ptr = 0; markDirty(); lyrShow(); renderLyrPanel();
+    const left = idx.filter(i => L[i].b == null).length;
+    if (!left) { toast(`${n} ligne${n > 1 ? 's' : ''} placée${n > 1 ? 's' : ''} d'après ce que l'IA a entendu : écoute pour vérifier.`, 5000); return; }
+    toast(`${n} ligne${n > 1 ? 's' : ''} placée${n > 1 ? 's' : ''} d'après l'IA ; ${left} d'après la voix.`, 4000);
+    all = false;
+  }
   if (!W.file) { toast("L'audio de ce chant n'est pas encore chargé.", 3000); return; }
   AUTOSYNC = true; audio.pause(); showLoading('Repérage de la voix…');
   try {
