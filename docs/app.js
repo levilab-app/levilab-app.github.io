@@ -459,7 +459,7 @@ function renderTools() {
 // all : accords pareils figés au moment où on coche, pour ne jamais emporter un accord déjà bon
 const ED = { all: null, more: false, on: null, t: 0 };
 const edList = c => { const l = ED.all && ED.all.includes(c) ? ED.all.filter(x => W.chords.includes(x)) : null; if (!l) ED.all = null; return l || [c]; };
-const editing = () => ED.on === true && !travail(); // toujours à allumer soi-même ; jamais en Travailler
+const editing = () => !!W && !travail() && ED.on !== false; // en Modifier, toucher un accord ouvre sa correction ; jamais en Travailler
 const sameCh = (a, b) => a.r === b.r && a.q === b.q && (a.bs == null ? a.r : a.bs) === (b.bs == null ? b.r : b.bs);
 function renderEditor() {
   const ed = $('#ed'), open = !!W && TL.sel >= 0 && TL.sel < W.chords.length;
@@ -2344,6 +2344,7 @@ function setMode(m) {
     commitLine(); commitText(); pendDrop(true); if (SECM) secClose();
     ED.on = false; LY.tap = false; LY.mode = 'read'; TL.sel = -1; setMenu(false);
   }
+  if (m === 'edit') ED.on = null; // Modifier : correction allumée d'office (rien n'est gardé sans « Appliquer »)
   MODE = m; document.body.dataset.mode = m; placeLyr();
   if (W) { refreshAll(); renderLyrPanel(); renderIA(); }
 }
