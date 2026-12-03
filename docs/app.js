@@ -2651,7 +2651,7 @@ async function setWorking(song, blob) {
   if (!W.peaks) { try { const ab = await blob.arrayBuffer(); const buf = await ac().decodeAudioData(ab); W.peaks = peaksOf(buf); if (!W.dur) W.dur = buf.duration; } catch (e) {} }
   W.iaSeen = iaState(W.ia); W.detSeen = iaState(iaDet(W)); W.lyrSaved = W.id ? lyrSnap(W) : null;
   if (W.iaSeen === 'fini' && !lyrLines().length && iaLines(W).length && applyIALyrics(true)) autoNetLyrics(W);
-  setTab('grid'); renderStudio(); pollIA(); markStart(); autoStems(W);
+  setTab('grid'); renderStudio(); pollIA(); markStart(); autoStems(W); autoDet(W);
 }
 function num(v, d) { v = +v; return isFinite(v) ? v : d; }
 function parseKeys(x, last) {
@@ -2984,19 +2984,26 @@ async function startIA(S, quiet, langue) {
   }
 }
 function busy(st) { return st === 'en_attente' || st === 'en_cours'; }
-// piano et guitare : séparation à la demande (≈ une minute, environ un centime)
-async function startDet(S) {
-  if (!S || !S.id || !LV.separer || travail()) return;
+// piano et guitare : séparation automatique après l'IA (≈ une minute, environ un centime), « Réessayer » seulement après une erreur
+async function startDet(S, auto) {
+  if (!S || !S.id || !LV.separer || (!auto && travail())) return;
   const prev = S.ia && S.ia.detail;
   S.ia = Object.assign({}, S.ia, { detail: { etat: 'en_attente', debut: Date.now() } }); S.detSeen = 'en_attente'; renderIA();
   try {
     await LV.separer(S.id);
     if (W === S) pollIA();
-    toast('Séparation du piano et de la guitare lancée : environ une minute.', 3000);
+    if (!auto) toast('Séparation du piano et de la guitare relancée : environ une minute.', 3000);
   } catch (e) {
     S.ia = Object.assign({}, S.ia, { detail: prev && iaState(prev) === 'fini' ? prev : { etat: 'erreur', message: e && e.u ? e.u : "La séparation n'a pas pu démarrer." } });
     if (W === S) renderIA(); if (prev && iaState(prev) === 'fini') toast(e && e.u ? e.u : "La séparation n'a pas pu démarrer.", 4000);
   }
+}
+// lancée une seule fois par ouverture, par le propriétaire (ou l'admin), quand l'IA est finie et que le chant n'a encore aucune séparation
+// (en cours, finie ou en erreur : on n'y touche pas ; une erreur se relance avec « Réessayer »)
+function autoDet(S) {
+  if (!S || W !== S || S.detAuto || !S.id || !K.on || !canOwn() || !LV.modalReady || !LV.separer) return;
+  if (iaState(S.ia) !== 'fini' || !hasStems(S) || !hasStem(S, 'voix') || iaDet(S)) return;
+  S.detAuto = true; startDet(S, true);
 }
 const DETSTEP = { telechargement: "Récupération de l'audio", separation: 'Séparation du piano et de la guitare', envoi: 'Envoi des pistes' };
 function detHTML(can) {
@@ -3010,7 +3017,7 @@ function detHTML(can) {
     return `<div class="iadet"><div class="iahd"><span class="iaspin" aria-hidden="true"></span><span>${esc(st === 'en_attente' ? 'Démarrage du serveur (jusqu\'à une minute)' : (DETSTEP[d.etape] || 'Séparation en cours'))}…</span></div><div class="iaprog" aria-hidden="true">${Object.keys(DETSTEP).map((x, i) => `<i class="${i + 1 < at ? 'ok' : i + 1 === at ? 'on' : ''}"></i>`).join('')}</div></div>`;
   }
   if (st === 'erreur' || st === 'bloque') return `<div class="iadet"><span class="ier">${esc(st === 'bloque' ? 'La séparation du piano et de la guitare est bloquée depuis plus de 15 minutes.' : (d.message || 'La séparation du piano et de la guitare a échoué.'))}</span>${btn('Réessayer')}</div>`;
-  return can && LV.modalReady && LV.separer ? `<div class="iadet"><span class="mute sm">Piano et guitare : pistes à part dans le mixeur. Environ une minute et un centime. Le piano reste approximatif.</span>${btn('Séparer piano et guitare')}</div>` : '';
+  return ''; // pas encore séparé : la séparation part toute seule (autoDet)
 }
 function pollIA() {
   clearTimeout(IA.timer);
@@ -3029,11 +3036,12 @@ function onIA() {
     mixReset(); { const hp = detHeard(W, 'piano'), hg = detHeard(W, 'guitare'); toast(hp && hg ? 'Piano et guitare séparés : ils sont dans le mixeur.' : hp ? 'Piano séparé, dans le mixeur. Pas de guitare entendue dans ce chant.' : hg ? 'Guitare séparée, dans le mixeur. Pas de piano entendu dans ce chant.' : 'Ni piano ni guitare entendus dans ce chant.', 4500); }
     const b = $('#stabs [data-tab=mix]'); if (b) b.classList.add('new');
   }
+  if (st === 'fini') setTimeout(() => autoDet(W), 0);
   if (st === 'fini' && was !== 'fini') {
     const n = iaLines(W).filter(l => l.t).length;
     if (n && !lyrLines().length) { if (applyIALyrics(true)) autoNetLyrics(W); toast(`Analyse IA terminée : ${n} ligne${n > 1 ? 's' : ''} de paroles ajoutée${n > 1 ? 's' : ''}. Vérifie-les, puis enregistre.`, 6000); }
     else toast('Analyse IA terminée : les pistes voix et musique sont prêtes.', 4000);
-    W.stemBlob = {}; W.stemTried = false; autoStems(W); W.iaFresh = true; { const b = $('#stabs [data-tab=mix]'), r = b.getBoundingClientRect(); b.classList.add('new'); if (r.width) celebrate(r.left + r.width / 2, r.top + r.height / 2, 26); }
+    W.stemBlob = {}; W.stemTried = false; W.detAuto = false; autoStems(W); W.iaFresh = true; { const b = $('#stabs [data-tab=mix]'), r = b.getBoundingClientRect(); b.classList.add('new'); if (r.width) celebrate(r.left + r.width / 2, r.top + r.height / 2, 26); }
   }
   renderIA();
 }
@@ -3059,19 +3067,25 @@ function renderIA() {
     h = `<h3>Analyse IA</h3><span class="ier">${esc(st === 'bloque' ? "L'analyse est bloquée depuis plus de 15 minutes." : (ia.message || "L'analyse IA a échoué."))}</span>${run('Relancer')}`;
   } else {
     if (!can || !LV.modalReady) { box.hidden = true; box.innerHTML = ''; $('#lyia').hidden = true; return; }
-    h = `<h3>Analyse IA</h3><span class="mute sm">Sépare la voix et les instruments, et écrit les paroles. Environ une minute.</span>${run("Lancer l'IA", ' pri')}`;
+    h = `<h3>Analyse IA</h3><span class="mute sm">Sépare la voix et les instruments (puis le piano et la guitare), et écrit les paroles. Environ une minute.</span>${run("Lancer l'IA", ' pri')}`;
   }
   box.innerHTML = h; box.hidden = false;
   $('#lyia').hidden = !(st === 'fini' && iaLines(W).length);
 }
 $('#sia').addEventListener('click', e => {
   const b = e.target.closest('[data-ia]'); if (!b || !W) return;
-  if (b.dataset.ia === 'run') startIA(W, false, $('#ialang') ? $('#ialang').value : '');
+  if (b.dataset.ia === 'run') {
+    const S = W, lg = $('#ialang') ? $('#ialang').value : '', again = !!iaState(S.ia);
+    const lgTxt = lg ? `, paroles en ${IALNAME[lg] || lg}` : '', cost = lg === 'ht' ? 'environ 7 centimes (créole)' : 'environ un centime';
+    b.disabled = true;
+    askConfirm(`${again ? 'Relancer' : 'Lancer'} l'IA sur « ${S.title || 'ce chant'} »${lgTxt} ? Le serveur d'analyse (payant) travaille environ une minute, pour ${cost}, puis sépare le piano et la guitare s'ils ne le sont pas encore. ${again ? "Les paroles et la grille proposées par l'IA sont refaites ; tes corrections enregistrées ne changent pas." : ''}`.trim(), again ? 'Relancer' : 'Lancer', null, true)
+      .then(y => { if (y && W === S) startIA(S, false, lg); else if (b.isConnected) b.disabled = false; });
+  }
   else if (b.dataset.ia === 'grille') reanalyse('ia');
   else if (b.dataset.ia === 'chords') reanalyse(hasStems(W) ? 'pistes' : 'musique');
   else if (b.dataset.ia === 'det') {
     const S = W; b.disabled = true;
-    askConfirm(`Séparer le piano et la guitare de « ${S.title || 'ce chant'} » ? Le serveur d'analyse (payant) travaille environ une minute, pour environ un centime. Les pistes arrivent ensuite dans le mixeur.`, 'Séparer', null, true)
+    askConfirm(`Réessayer de séparer le piano et la guitare de « ${S.title || 'ce chant'} » ? Le serveur d'analyse (payant) travaille environ une minute, pour environ un centime. Les pistes arrivent ensuite dans le mixeur.`, 'Réessayer', null, true)
       .then(y => { if (y && W === S && !travail()) startDet(S); else if (b.isConnected) b.disabled = false; });
   }
 });
