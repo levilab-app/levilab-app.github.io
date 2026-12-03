@@ -508,6 +508,10 @@ body[data-mode=play] .tpq{display:flex;gap:8px;padding:2px 2px 0}
 .tpq #qloop[aria-pressed=true]{background:linear-gradient(160deg,#ffcc66,#d6921a);color:#2a1a00}
 .tpq #qmet[aria-pressed=true]{background:linear-gradient(160deg,var(--acc2),var(--acc));color:#fff}
 .tpq #qkey{flex:1.4 1 0}
+.tpq select>button{text-align:center}
+[data-device=desktop] .tpq{justify-content:center}
+[data-device=desktop] .tpq .qb{flex:0 0 auto;min-width:128px;padding:0 18px}
+[data-device=desktop] .tpq #qkey{flex:0 0 auto;min-width:170px}
 body[data-mode=play] #sinfo{display:none}
 body[data-mode=play] .now-ch b{font-size:64px}
 body[data-mode=play] .next b{font-size:30px}
