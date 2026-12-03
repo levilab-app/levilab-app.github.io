@@ -538,3 +538,18 @@ body[data-mode=play] .lyread p.on{font-weight:650}
 .awake{display:none}
 html[data-awake="1"] .transport .awake{display:inline-flex;align-items:center;gap:5px;position:absolute;right:16px;top:-30px;z-index:2;padding:4px 10px;border-radius:999px;font:650 11.5px var(--f);color:var(--ok);background:var(--g2);-webkit-backdrop-filter:blur(var(--blur)) saturate(var(--sat));backdrop-filter:blur(var(--blur)) saturate(var(--sat));box-shadow:inset 0 0 0 .5px var(--gl),var(--gsh);pointer-events:none}
 .awake svg.i{width:14px;height:14px;stroke-width:2}
+/* ---------- Modifier : pensé pour corriger (en-tête lisible, fine barre d'accord sur téléphone) ---------- */
+.sh .song-t{min-width:64px}
+.sh .song-t :is(h1,p){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+[data-device=phone] body[data-mode=edit] .smode button{padding:0 9px}
+[data-device=phone] body[data-mode=edit] .smode button span{display:none}
+[data-device=phone] body[data-mode=edit] #bsave{padding:0 14px;min-height:36px;font-size:15px}
+[data-device=phone] body[data-mode=edit] .now{grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:0 12px;padding:6px 14px;margin:6px 10px 0;border-radius:18px}
+[data-device=phone] body[data-mode=edit] .now-ch b{font-size:26px}
+[data-device=phone] body[data-mode=edit] :is(#nsub,#xin,.now-top .beats){display:none}
+[data-device=phone] body[data-mode=edit] .now-mid{grid-column:auto;order:0;min-width:0}
+[data-device=phone] body[data-mode=edit] .now-top{font-size:12.5px}
+[data-device=phone] body[data-mode=edit] .now-lyr{margin-top:0}
+[data-device=phone] body[data-mode=edit] .now-lyr b{font-size:13.5px;font-weight:550}
+[data-device=phone] body[data-mode=edit] .next{flex-direction:column;align-items:flex-end;gap:0;font-size:11px}
+[data-device=phone] body[data-mode=edit] .next b{font-size:17px}
