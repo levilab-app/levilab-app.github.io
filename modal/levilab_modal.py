@@ -911,6 +911,23 @@ class Caleur:
         return out
 
     @modal.method()
+    def caler_titre(self, titre: str, lignes: list):
+        """Essai : trouve un chant de la bibliothèque par son titre (lecture seule) et cale le texte sur sa piste voix."""
+        import httpx
+
+        url, h = _sb()
+        r = httpx.get(f"{url}/rest/v1/chants", params={"select": "id,audio_path,ia,detail->>title"}, headers=h, timeout=60)
+        r.raise_for_status()
+        vus = [c for c in r.json() if titre.lower() in (c.get("title") or "").lower()]
+        if len(vus) != 1:
+            raise ValueError(f"{len(vus)} chant(s) trouvé(s) pour « {titre} »")
+        ia = vus[0].get("ia") or {}
+        chemin = (ia.get("pistes") or {}).get("voix") or vus[0]["audio_path"]
+        res = self.caler.local(chemin, lignes)
+        res["chemin"] = chemin
+        return res
+
+    @modal.method()
     def caler(self, chemin: str, lignes: list):
         import subprocess
         import tempfile
@@ -1177,18 +1194,8 @@ def essai_paroles(titre: str, langue: str = "", sortie: str = "paroles.json"):
 def essai_calage(titre: str, texte: str, sortie: str = "calage.json"):
     import json
 
-    import httpx
-
-    url, h = _sb()
-    r = httpx.get(f"{url}/rest/v1/chants", params={"select": "id,audio_path,ia,detail->>title"}, headers=h, timeout=60)
-    r.raise_for_status()
-    vus = [c for c in r.json() if titre.lower() in (c.get("title") or "").lower()]
-    if len(vus) != 1:
-        raise SystemExit(f"{len(vus)} chant(s) trouvé(s) pour « {titre} »")
-    ia = vus[0].get("ia") or {}
-    chemin = (ia.get("pistes") or {}).get("voix") or vus[0]["audio_path"]
     lignes = pathlib.Path(texte).read_text(encoding="utf-8").splitlines()
     t0 = time.time()
-    res = Caleur().caler.remote(chemin, lignes)
+    res = Caleur().caler_titre.remote(titre, lignes)
     pathlib.Path(sortie).write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(f"{titre} · {chemin} · {sum(1 for x in res['lignes'] if x)} lignes calées sur {sum(1 for l in lignes if l.strip())} · calcul {res['secondes']} s · chargement {res['chargement']} s · vu du PC {time.time() - t0:.0f} s")
+    print(f"{titre} · {res['chemin']} · {sum(1 for x in res['lignes'] if x)} lignes calées sur {sum(1 for l in lignes if l.strip())} · calcul {res['secondes']} s · chargement {res['chargement']} s · vu du PC {time.time() - t0:.0f} s")
