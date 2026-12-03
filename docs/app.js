@@ -243,6 +243,37 @@ function showLoading(m) { $('#loadmsg').textContent = m; $('#loading').hidden = 
 function hideLoading() { $('#loading').hidden = true; }
 let sheetResolve = null;
 new MutationObserver(() => { const b = $('#sheet').firstElementChild; if (b && !$('#sheet').hidden) { anim(b, [{ transform: isPhone() ? 'translateY(40px)' : 'translateY(10px) scale(.97)', opacity: 0 }, { transform: 'none', opacity: 1 }], 220); anim($('#sheet'), [{ backgroundColor: 'rgba(10,13,18,0)' }, {}], 180); } }).observe($('#sheet'), { attributes: true, attributeFilter: ['hidden'] });
+/* Toutes les fenêtres : un ✕ toujours visible en haut (le bouton du bas pouvait être hors de l'écran),
+   et sur téléphone, glisser la fenêtre vers le bas la ferme. Les deux font comme toucher le fond : rien n'est validé. */
+function sheetX() {
+  const b = $('#sheet').firstElementChild; if (!b || $('#sheet').hidden || b.querySelector(':scope > .shx')) return;
+  b.insertAdjacentHTML('afterbegin', '<button type="button" class="ic sm shx" aria-label="Fermer" title="Fermer (Échap)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>');
+}
+new MutationObserver(sheetX).observe($('#sheet'), { attributes: true, attributeFilter: ['hidden'], childList: true });
+$('#sheet').addEventListener('click', e => { if (e.target.closest('.shx')) closeSheet(); });
+(() => {
+  let y0 = null, dy = 0, box = null;
+  const sh = $('#sheet');
+  sh.addEventListener('touchstart', e => {
+    box = sh.firstElementChild; y0 = null;
+    if (!isPhone() || !box || e.touches.length > 1 || box.scrollTop > 0 || e.target.closest('input,textarea,select,[contenteditable]')) return;
+    y0 = e.touches[0].clientY; dy = 0;
+  }, { passive: true });
+  sh.addEventListener('touchmove', e => {
+    if (y0 == null) return;
+    dy = e.touches[0].clientY - y0;
+    if (dy <= 0 || box.scrollTop > 0) { if (dy < 0) y0 = null; box.style.transform = ''; return; }
+    e.preventDefault(); box.style.transition = 'none'; box.style.transform = `translateY(${dy}px)`;
+  }, { passive: false });
+  const end = () => {
+    if (y0 == null || !box) return; y0 = null;
+    box.style.transition = '';
+    if (dy > 110) { const b = box, a = anim(b, [{ transform: `translateY(${dy}px)` }, { transform: 'translateY(110%)' }], 180); b.style.transform = 'translateY(110%)'; Promise.resolve(a && a.finished).catch(() => {}).then(() => { if (b.isConnected) closeSheet(); }); }
+    else if (dy > 0) { anim(box, [{ transform: `translateY(${dy}px)` }, { transform: 'none' }], 260, SPRING); box.style.transform = ''; }
+    dy = 0;
+  };
+  sh.addEventListener('touchend', end); sh.addEventListener('touchcancel', end);
+})();
 function closeSheet() { $('#sheet').hidden = true; $('#sheet').innerHTML = ''; if (sheetResolve) { const r = sheetResolve; sheetResolve = null; r(false); } }
 function askConfirm(msg, ok, items, safe) {
   return new Promise(res => {
@@ -1566,7 +1597,7 @@ function renderLyrPanel() {
   if (LY.mode === 'text') { if (document.activeElement !== $('#lyta')) { LY.src = L.map(l => l.t).join('\n'); $('#lyta').value = LY.src; } return; }
   if (!L[LY.sel] || !L[LY.sel].t) LY.sel = -1;
   const free = L.filter(l => isSung(l) && l.b == null).length, ia = iaLines(W).length, sv = W.lyrSaved;
-  $('#lytapon').setAttribute('aria-pressed', String(LY.tap)); $('#lytapbar').hidden = !LY.tap; $('#lytapon').disabled = !L.some(isSung);
+  $('#lytapon').setAttribute('aria-pressed', String(LY.tap)); $('#lytapon').textContent = LY.tap ? 'Arrêter le calage' : 'Caler en écoutant'; $('#lytapbar').hidden = !LY.tap; $('#lytapon').disabled = !L.some(isSung);
   $('#lymorebtn').setAttribute('aria-expanded', String(LY.more)); $('#lymore').hidden = !LY.more;
   $('#lyauto').hidden = !free; $('#lyauto').textContent = `Placer ${free > 1 ? 'les ' + free + ' lignes' : 'la ligne'} sans repère`;
   $('#lyre').hidden = !L.some(isSung); $('#lyre').textContent = ia ? "Reprendre le calage de l'IA" : 'Tout recaler sur la voix';
@@ -1729,6 +1760,7 @@ function lyrAct(a) {
 }
 $('#lyundo').addEventListener('click', () => { commitLine(); undo(); });
 $('#lymorebtn').addEventListener('click', () => { LY.more = !LY.more; renderLyrPanel(); });
+$('#lytapx').addEventListener('click', () => { if (LY.tap) $('#lytapon').click(); });
 $('#lytapon').addEventListener('click', () => {
   if (!W) return; commitLine(); LY.tap = !LY.tap;
   if (LY.tap) { const L = lyrLines(); let i = LY.sel >= 0 && isSung(L[LY.sel]) ? LY.sel : L.findIndex(l => isSung(l) && l.b == null); if (i < 0) i = L.findIndex(isSung); LY.ptr = i; LY.sel = -1; const p = L.slice(0, i).filter(l => isSung(l) && l.b != null).pop(); seek(p ? bt(p.b) : L[i].b != null ? bt(Math.max(0, L[i].b - W.bpb)) : 0); }
