@@ -3411,27 +3411,49 @@ function renderWho() {
   box.innerHTML = `<button type="button" class="whob" id="whob" aria-label="Mon compte : ${esc(n)}"><i aria-hidden="true">${esc(n.slice(0, 1).toUpperCase())}</i><span>${esc(n)}${K.owner ? ' · admin' : ''}</span></button>`;
 }
 $('#who').addEventListener('click', e => { if (e.target.closest('#whob')) openAccount(); });
+/* Garde-fou en deux temps : le premier toucher change le bouton en « Confirmer… », le second agit.
+   Un second toucher trop rapide (double-clic) est ignoré ; sans réponse en 5 s, le bouton revient. */
+function twoStepReset(b) { clearTimeout(b._t); if (b.dataset.c === '1') { b.dataset.c = ''; b.textContent = b.dataset.t0; b.classList.remove('red', 'confirm'); } }
+function twoStep(b, label, act, danger) {
+  if (b.disabled) return;
+  if (b.dataset.c !== '1') {
+    b.dataset.c = '1'; b.dataset.t0 = b.textContent; b.textContent = label; b.classList.add(danger ? 'red' : 'confirm'); b._at = performance.now();
+    clearTimeout(b._t); b._t = setTimeout(() => twoStepReset(b), 5000); return;
+  }
+  if (performance.now() - b._at < 600) return;
+  twoStepReset(b); b.disabled = true;
+  Promise.resolve().then(act).finally(() => { if (b.isConnected) b.disabled = false; });
+}
+const emailOk = v => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v);
 function openAccount() {
   if (!K.uid) return;
   const s = $('#sheet');
   s.innerHTML = `<div class="box" role="dialog" aria-modal="true" aria-labelledby="ach"><h2 id="ach">Mon compte</h2>
     <p class="mute sm" style="margin-top:6px">${esc(K.email)} · ${K.owner ? 'administrateur' : K.on ? 'membre' : 'pas encore membre'}</p>
-    <form id="fname"><label class="lab" for="anm">Nom affiché</label><div class="acts" style="margin:0;flex-wrap:nowrap"><input type="text" id="anm" maxlength="40" value="${esc(K.nom)}" style="flex:1"><button class="btn">Changer</button></div></form>
+    <form id="fname"><label class="lab" for="anm">Nom affiché</label><div class="acts" style="margin:0;flex-wrap:nowrap"><input type="text" id="anm" maxlength="40" value="${esc(K.nom)}" style="flex:1" autocomplete="given-name"><button class="btn" id="anmb" disabled>Changer</button></div></form>
     ${K.owner ? `<h3 style="margin-top:22px">Membres</h3><p class="mute sm" style="margin:6px 0 10px">Seules ces adresses peuvent voir et remplir la bibliothèque. Ajoute l'adresse avant que la personne crée son compte.</p>
       <ul class="mlist" id="mlist"><li class="mute sm">Chargement…</li></ul>
-      <form id="fmem"><label class="lab" for="amem">Ajouter un membre</label><div class="acts" style="margin:0;flex-wrap:nowrap"><input type="email" id="amem" placeholder="adresse e-mail" autocomplete="off" style="flex:1"><button class="btn pri">Ajouter</button></div></form>` : ''}
+      <form id="fmem"><label class="lab" for="amem">Ajouter un membre</label><div class="acts" style="margin:0;flex-wrap:nowrap"><input type="email" id="amem" placeholder="adresse e-mail" autocomplete="off" style="flex:1"><button class="btn pri" id="amemb" disabled>Ajouter</button></div></form>` : ''}
     <p class="sm" id="aer" role="alert" style="margin:10px 0 0;color:var(--d1)"></p>
     <div class="acts"><button type="button" class="btn" data-out style="margin-right:auto">Se déconnecter</button>${K.on ? '<button type="button" class="btn" data-score>Fiabilité</button>' : ''}<button type="button" class="btn pri" data-x>Fermer</button></div></div>`;
   s.hidden = false;
-  const say = (m, ok) => { const p = $('#aer'); p.style.color = ok ? 'var(--d4)' : 'var(--d1)'; p.textContent = m; };
+  const say = (m, ok) => { const p = $('#aer'); p.style.color = ok ? 'var(--ok)' : 'var(--bad)'; p.textContent = m; };
   s.querySelector('[data-x]').addEventListener('click', closeSheet);
   if (s.querySelector('[data-score]')) s.querySelector('[data-score]').addEventListener('click', () => { closeSheet(); openScore(); });
-  s.querySelector('[data-out]').addEventListener('click', async () => { closeSheet(); await LV.signOut(); toast('Tu es déconnecté.', 2500); });
-  $('#fname').addEventListener('submit', async e => {
-    e.preventDefault(); const v = $('#anm').value.trim(); if (!v) return;
-    try { await LV.setName(v); say('Nom changé.', true); Object.keys(PROF).forEach(k => delete PROF[k]); fillNames(); } catch (x) { say(x && x.u ? x.u : "Le nom n'a pas pu être changé."); }
+  const out = s.querySelector('[data-out]');
+  out.addEventListener('click', () => twoStep(out, 'Confirmer la déconnexion', async () => { closeSheet(); await LV.signOut(); toast('Tu es déconnecté.', 2500); }, true));
+  // nom : le bouton ne s'allume que si le nom a vraiment changé, puis demande confirmation
+  const nb = $('#anmb'), nIn = $('#anm');
+  const nSync = () => { twoStepReset(nb); const v = nIn.value.trim(); nb.disabled = !v || v === (K.nom || '').trim(); };
+  nIn.addEventListener('input', nSync);
+  $('#fname').addEventListener('submit', e => {
+    e.preventDefault(); const v = nIn.value.trim(); if (!v || v === (K.nom || '').trim()) return;
+    twoStep(nb, `Confirmer « ${v.length > 14 ? v.slice(0, 13) + '…' : v} »`, async () => {
+      try { await LV.setName(v); say('Nom changé.', true); Object.keys(PROF).forEach(k => delete PROF[k]); fillNames(); nb.disabled = true; } catch (x) { say(x && x.u ? x.u : "Le nom n'a pas pu être changé."); }
+    });
   });
-  if (!K.owner) { s.querySelector('[data-x]').focus(); return; }
+  // pas de focus sur un champ : sur téléphone, ça ouvrait le clavier à chaque ouverture
+  if (!K.owner) { s.querySelector('[data-x]').focus({ preventScroll: true }); return; }
   const loadM = async () => {
     try {
       const ms = await LV.listMembers(), me = String(K.email || '').toLowerCase();
@@ -3440,15 +3462,21 @@ function openAccount() {
   };
   loadM();
   $('#mlist').addEventListener('click', async e => {
-    const b = e.target.closest('[data-rm]'); if (!b) return;
-    if (!b.dataset.c) { b.dataset.c = '1'; b.textContent = 'Confirmer le retrait'; b.classList.add('red'); return; }
-    try { await LV.removeMember(b.dataset.rm); say(b.dataset.rm + ' ne fait plus partie des membres.', true); loadM(); } catch (x) { say(x && x.u ? x.u : 'Le retrait a échoué.'); }
+    const b = e.target.closest('#mlist button[data-rm]'); if (!b) return; // pas <html data-rm> (réglage des animations) !
+    twoStep(b, 'Confirmer le retrait', async () => {
+      try { await LV.removeMember(b.dataset.rm); say(b.dataset.rm + ' ne fait plus partie des membres.', true); loadM(); } catch (x) { say(x && x.u ? x.u : 'Le retrait a échoué.'); }
+    }, true);
   });
-  $('#fmem').addEventListener('submit', async e => {
-    e.preventDefault(); const v = $('#amem').value.trim();
-    try { await LV.addMember(v); $('#amem').value = ''; say(v + ' peut maintenant créer son compte et utiliser LéviLab.', true); loadM(); } catch (x) { say(x && x.u ? x.u : "L'ajout a échoué."); }
+  // membre : adresse valide obligatoire, puis confirmation
+  const mb = $('#amemb'), mIn = $('#amem');
+  mIn.addEventListener('input', () => { twoStepReset(mb); mb.disabled = !emailOk(mIn.value.trim()); });
+  $('#fmem').addEventListener('submit', e => {
+    e.preventDefault(); const v = mIn.value.trim(); if (!emailOk(v)) { say("Cette adresse e-mail n'est pas valide."); return; }
+    twoStep(mb, "Confirmer l'ajout", async () => {
+      try { await LV.addMember(v); mIn.value = ''; mb.disabled = true; say(v + ' peut maintenant créer son compte et utiliser LéviLab.', true); loadM(); } catch (x) { say(x && x.u ? x.u : "L'ajout a échoué."); }
+    });
   });
-  $('#anm').focus();
+  s.querySelector('[data-x]').focus({ preventScroll: true }); // pas de clavier qui s'ouvre tout seul
 }
 /* ---------- fiabilité de la détection (grilles vérifiées) ---------- */
 let SCORING = false;
