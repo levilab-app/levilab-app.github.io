@@ -23,7 +23,7 @@ import time
 
 import modal
 
-VERSION = "ia-1.5"
+VERSION = "ia-1.5.1"
 # créole haïtien : Omnilingual ASR de Meta (Apache 2.0), sur L4 car il lui faut ~17 Go de mémoire graphique.
 # Mesuré le 02/12/2026 sur « Mèsi bokou » : 85 % de mots justes contre 48 % pour Whisper (notes/revue-sans-contraintes.md).
 CREOLE_CARTE = "omniASR_LLM_7B_v2"  # 40 s au plus par morceau : on lui donne des phrases
