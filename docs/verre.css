@@ -489,3 +489,12 @@ body[data-mode=play] .gch button.db:not(.cur){background:var(--surf);box-shadow:
 .mtags i{font:600 12px var(--f);padding:4px 9px;border-radius:99px;background:color-mix(in srgb,var(--ink) 7%,transparent);color:var(--mute)}
 .mrem{margin-top:14px}
 .mrem small{display:block;font-size:12.5px;color:var(--mute);font-weight:400}
+/* ---------- bouton « Travailler | Modifier » du studio ---------- */
+.smode{flex:none;padding:3px;gap:0}
+.smode button{display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:0 13px;font-weight:650}
+.smode svg.i{width:16px;height:16px;stroke-width:2.1}
+.smode button.on{background:var(--g3);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08),0 4px 12px -4px rgba(0,0,0,.18),inset 0 0 0 .5px var(--gl)}
+.smode button[data-mode=edit].on svg.i{color:#d6921a}
+.smode button[data-mode=play].on svg.i{color:var(--acc)}
+[data-device=phone] .smode button{padding:0 10px}
+[data-device=phone] .smode button:not(.on) span{display:none}

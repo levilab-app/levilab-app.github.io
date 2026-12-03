@@ -443,6 +443,7 @@ function renderHead() {
   b.hidden = !canWrite() || (!!W.id && !W.dirty); b.disabled = SAVING; b.textContent = SAVING ? 'Enregistrement…' : 'Enregistrer';
   if (!canWrite()) $('#sartist').textContent = 'Lecture seule · ' + (W.artist || "ajouté par quelqu'un d'autre");
   $('#resume').hidden = !W; $('#rtitle').textContent = (W.title || 'Sans titre') + (W.dirty ? ' · modifié' : '');
+  syncModeSw();
 }
 function renderTools() {
   if (!W) return;
@@ -2323,6 +2324,35 @@ function setMode(m) {
   if (W) { refreshAll(); renderLyrPanel(); renderIA(); }
 }
 document.body.dataset.mode = MODE;
+// bouton « Travailler | Modifier » du studio (caché si ce chant ne peut pas être modifié par cette personne)
+function syncModeSw() {
+  const sw = $('#smode'); if (!sw || !W) return;
+  sw.hidden = !!W.id && !mayEdit(W.uid);
+  sw.querySelectorAll('[data-mode]').forEach(b => { const on = b.dataset.mode === MODE; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+}
+// trois choix quand on quitte Modifier avec des changements pas encore enregistrés
+function askLeaveEdit() {
+  return new Promise(res => {
+    const s = $('#sheet');
+    s.innerHTML = `<div class="box" role="dialog" aria-modal="true" aria-labelledby="mlh"><h2 id="mlh">Changements pas encore enregistrés</h2>
+      <p class="mute" style="margin-top:10px">« ${esc(W.title)} » a des changements que tu n'as pas enregistrés. En Travailler, tu ne pourras plus les modifier, mais tu les retrouveras en repassant en Modifier.</p>
+      <div class="acts"><button type="button" class="btn" data-x>Rester en Modifier</button><button type="button" class="btn" data-r="keep">Garder sans enregistrer</button><button type="button" class="btn pri" data-r="save">Enregistrer</button></div></div>`;
+    s.hidden = false; sheetResolve = res;
+    s.querySelectorAll('[data-r]').forEach(b => b.addEventListener('click', () => { sheetResolve = null; closeSheet(); res(b.dataset.r); }));
+    s.querySelector('[data-x]').addEventListener('click', closeSheet);
+    s.querySelector('[data-x]').focus(); // Entrée par mégarde = ne rien changer
+  });
+}
+async function switchMode(m) {
+  if (!W || m === MODE) return;
+  if (m === 'edit' && W.id && !mayEdit(W.uid)) { toast(K.on ? "Ce chant a été ajouté par quelqu'un d'autre : tu peux le travailler, pas le modifier." : needAccount(), 5000); return; }
+  if (m === 'play' && W.dirty && UNDO.length) {
+    const r = await askLeaveEdit(); if (!r) return;
+    if (r === 'save') { await doSave(false); if (W.dirty) return; } // enregistrement annulé ou refusé : on reste
+  }
+  setMode(m); syncModeSw();
+}
+$('#smode').addEventListener('click', e => { const b = e.target.closest('[data-mode]'); if (b) switchMode(b.dataset.mode); });
 $('#binfo').addEventListener('click', () => openInfos(false));
 function setMore(open) { $('#tpmore').classList.toggle('open', open); $('.transport').classList.toggle('raise', open); $('#bmore').setAttribute('aria-expanded', String(open)); syncScrim(); if (open) anim($('#tpmore'), [{ transform: isPhone() ? 'translateY(60px)' : 'translateY(12px)', opacity: 0 }, { transform: 'none', opacity: 1 }], 220); }
 function syncScrim() { $('#scrim').hidden = !(isPhone() && $('#tpmore').classList.contains('open')); }
