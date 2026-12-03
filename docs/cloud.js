@@ -134,7 +134,9 @@
     // ---- analyse IA (Modal) ----
     analyse(id, langue) { return callModal('/analyse', { chant: id, langue: langue || null }); },
     // piano et guitare séparés, à la demande (résultat rangé dans ia.detail)
-    separer(id) { return callModal('/separer', { chant: id }); }
+    separer(id) { return callModal('/separer', { chant: id }); },
+    // calage des paroles mot à mot sur la piste voix (une ligne de texte par ligne de paroles, '' pour les autres)
+    caler(id, lignes) { return callModal('/caler', { chant: id, lignes }); }
   };
   async function callModal(path, body) {
     if (!modalUrl) throw { u: "L'analyse IA n'est pas encore branchée (adresse Modal manquante dans config.js)." };

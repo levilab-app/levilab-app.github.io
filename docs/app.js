@@ -1677,7 +1677,7 @@ function renderLyrPanel() {
   const free = L.filter(l => isSung(l) && l.b == null).length, ia = iaLines(W).length, sv = W.lyrSaved;
   $('#lytapon').setAttribute('aria-pressed', String(LY.tap)); $('#lytapon').textContent = LY.tap ? 'Arrêter le calage' : 'Caler en écoutant'; $('#lytapbar').hidden = !LY.tap; $('#lytapon').disabled = !L.some(isSung);
   $('#lymorebtn').setAttribute('aria-expanded', String(LY.more)); $('#lymore').hidden = !LY.more;
-  $('#lyauto').hidden = !free; $('#lyauto').textContent = `Placer ${free > 1 ? 'les ' + free + ' lignes' : 'la ligne'} sans repère`;
+  $('#lyauto').hidden = !free; $('#lymot').hidden = !L.some(isSung); $('#lyauto').textContent = `Placer ${free > 1 ? 'les ' + free + ' lignes' : 'la ligne'} sans repère`;
   $('#lyre').hidden = !L.some(isSung); $('#lyre').textContent = ia ? "Reprendre le calage de l'IA" : 'Tout recaler sur la voix';
   $('#lyback').hidden = !(sv && sv.some(l => l.t) && JSON.stringify(lyrFromSnap(sv)) !== JSON.stringify(L.map(l => { const o = { t: l.t, b: l.b }; if (l.a && l.b != null) o.a = 1; return o; })));
   $('#lyhint').textContent = LY.tap ? 'Lance la lecture et touche le bouton au moment où chaque ligne commence. Touche une ligne pour repartir de là.' : 'Touche une ligne pour corriger ses mots ou sa place. Les autres lignes ne bougent pas.';
@@ -1779,7 +1779,7 @@ function lyrDo(fn) { pushUndo('l'); fn(lyrLines()); markDirty(); lyrShow(); rend
 $('#lyta').addEventListener('change', commitText);
 $('#lysave').addEventListener('click', () => {
   if (!W) return; commitText(); const n = lyrLines().filter(l => isSung(l) && l.b == null).length;
-  toast(!lyrLines().length ? 'Aucune parole.' : n ? `Texte validé. ${n} ligne${n > 1 ? 's' : ''} à placer : touche « Plus », puis « Placer ».` : 'Texte validé, toutes les lignes ont gardé leur place.', 4500);
+  toast(!lyrLines().length ? 'Aucune parole.' : n ? `Texte validé. ${n} ligne${n > 1 ? 's' : ''} à placer : touche « Plus », puis « Caler mot à mot sur la voix ».` : 'Texte validé et calé. Pour un calage précis au mot près : « Plus », puis « Caler mot à mot sur la voix ».', 5500);
   LY.mode = 'fix'; LY.more = !!n; renderLyrPanel();
 });
 $('#lylist').addEventListener('focusout', e => { if (e.target.id === 'lyinp') commitLine(); });
@@ -1893,11 +1893,42 @@ async function voiceOf(S) {
 const sylOf = t => Math.max(1, (t.toLowerCase().match(/[aeiouyàâäéèêëîïôöùûüœæ]+/g) || []).length);
 let AUTOSYNC = false;
 $('#lyauto').addEventListener('click', () => autoSync(false));
+$('#lymot').addEventListener('click', async () => {
+  if (!W || travail()) return;
+  if (!canAlign()) { toast(W && !W.id ? "Enregistre d'abord le chant : le calage mot à mot se fait sur le serveur." : "Le calage mot à mot n'est pas disponible pour ce chant.", 5000); return; }
+  if (!lyrLines().some(isSung)) { toast("Ajoute d'abord les paroles dans « Tout le texte ».", 3000); return; }
+  if (!(await askConfirm("Caler chaque ligne mot à mot sur la voix ? Le serveur d'analyse (payant) travaille quelques secondes (jusqu'à une minute s'il dormait), pour moins d'un centime. Les lignes que tu as placées à la main ne bougent pas (tu pourras annuler).", 'Caler', null, true))) return;
+  autoSync(true);
+});
+// le serveur cale chaque mot sur la piste voix (alignement forcé MMS de Meta, créole compris) : le plus précis
+const canAlign = () => !!(W && W.id && K.on && LV.modalReady && LV.caler && canWrite());
+async function serverAlign(L, idx, all) {
+  const S = W; AUTOSYNC = true; audio.pause(); showLoading("Calage mot à mot sur la voix… (jusqu'à une minute si le serveur dormait)");
+  try {
+    const r = await LV.caler(S.id, L.map(l => (isSung(l) ? l.t : '')));
+    const res = r && Array.isArray(r.lignes) && r.lignes.length === L.length ? r.lignes : null;
+    if (W !== S || !res || !res.some(Boolean)) return null;
+    pushUndo('l'); let n = 0;
+    // « all » : toutes les lignes sauf celles placées à la main ; sinon seulement les lignes sans place
+    idx.forEach(i => { const o = res[i], l = L[i]; if (!o || !isFinite(+o.s)) return; if (l.b != null && (!all || !l.a)) return; l.b = nearestBeat(+o.s + 0.02); l.a = 1; n++; });
+    LY.ptr = 0; markDirty(); lyrShow(); renderLyrPanel();
+    return n;
+  } catch (e) { if (W === S) toast((e && e.u ? e.u : "Le calage sur le serveur n'a pas marché.") + ' Calage approché à la place.', 5000); return null; }
+  finally { AUTOSYNC = false; hideLoading(); }
+}
 // place sur la voix les lignes sans repère (ou toutes) ; les lignes déjà placées ne bougent pas
 async function autoSync(all) {
   if (!W || AUTOSYNC) return;
   const L = lyrLines(), idx = []; L.forEach((l, i) => { if (isSung(l)) idx.push(i); });
   if (!idx.length) { toast("Ajoute d'abord les paroles dans « Tout le texte ».", 3000); return; }
+  if (canAlign()) {
+    const n = await serverAlign(L, idx, all);
+    if (n != null) {
+      const left = idx.filter(i => L[i].b == null).length;
+      if (!left) { toast(`${n} ligne${n > 1 ? 's' : ''} calée${n > 1 ? 's' : ''} mot à mot sur la voix : écoute pour vérifier.`, 5000); return; }
+      all = false; // le reste : d'après l'IA puis la voix
+    }
+  }
   // d'abord d'après les lignes entendues par l'IA : bien plus sûr que la voix seule (qui prenait l'intro pour du chant)
   const T = iaTimes(L.map(l => (l && l.t) || '')), todo = idx.filter(i => all || L[i].b == null);
   if (todo.some(i => T[i])) {
@@ -2459,7 +2490,7 @@ $('#ioct').addEventListener('change', e => { PF.oct = e.target.checked; savePF()
 // en Travailler, ces commandes ne font rien, même si l'une restait visible par erreur
 document.addEventListener('click', e => {
   if (!travail()) return;
-  const t = e.target.closest('#bverif,#binfo,#btools,#bundo,#babandon,#bvers,#bundo2,#bredo,#bedit,#bdoubt,#stedit,#bsave,#lyia,#lyre,#lyback,#lyauto,#lyclear,#lystruct,#lytapon,#lytap,[data-lynet],[data-goto],[data-ia],#lymode [data-m="fix"],#lymode [data-m="text"],#ed button');
+  const t = e.target.closest('#bverif,#binfo,#btools,#bundo,#babandon,#bvers,#bundo2,#bredo,#bedit,#bdoubt,#stedit,#bsave,#lyia,#lyre,#lyback,#lyauto,#lymot,#lyclear,#lystruct,#lytapon,#lytap,[data-lynet],[data-goto],[data-ia],#lymode [data-m="fix"],#lymode [data-m="text"],#ed button');
   if (t) { e.preventDefault(); e.stopImmediatePropagation(); }
 }, true);
 // change de mode sans recharger le chant ni couper la lecture
