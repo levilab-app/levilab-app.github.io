@@ -554,3 +554,4 @@ html[data-awake="1"] .transport .awake{display:inline-flex;align-items:center;ga
 [data-device=phone] body[data-mode=edit] .next{flex-direction:column;align-items:flex-end;gap:0;font-size:11px}
 [data-device=phone] body[data-mode=edit] .next b{font-size:17px}
 body[data-mode=edit] #bedit{display:none}
+body[data-mode=edit] #lymode [data-m=read]{display:none}

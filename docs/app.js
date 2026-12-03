@@ -1555,6 +1555,7 @@ function showLyricNow(k) {
 const lyrPlace = l => l.b == null ? 'à placer' : 'Mesure ' + (barOf(l.b) || 1) + (posOf(l.b) ? ', temps ' + (posOf(l.b) + 1) : '');
 function renderLyrPanel() {
   if (travail() && LY.mode !== 'read') { LY.mode = 'read'; LY.tap = false; }
+  else if (!travail() && LY.mode === 'read') LY.mode = 'fix'; // Modifier : on vient pour corriger (« Lire » est dans Travailler)
   if (!W) return;
   const L = lyrLines();
   $('#sbody').dataset.lym = LY.mode; $$('#lymode button').forEach(b => b.classList.toggle('on', b.dataset.m === LY.mode));
@@ -1569,7 +1570,7 @@ function renderLyrPanel() {
   $('#lyre').hidden = !L.some(isSung); $('#lyre').textContent = ia ? "Reprendre le calage de l'IA" : 'Tout recaler sur la voix';
   $('#lyback').hidden = !(sv && sv.some(l => l.t) && JSON.stringify(lyrFromSnap(sv)) !== JSON.stringify(L.map(l => { const o = { t: l.t, b: l.b }; if (l.a && l.b != null) o.a = 1; return o; })));
   $('#lyhint').textContent = LY.tap ? 'Lance la lecture et touche le bouton au moment où chaque ligne commence. Touche une ligne pour repartir de là.' : 'Touche une ligne pour corriger ses mots ou sa place. Les autres lignes ne bougent pas.';
-  if (!L.some(l => l.t)) { $('#lylist').innerHTML = '<li class="none">Pas encore de paroles : colle-les dans « Tout le texte ».</li>'; return; }
+  if (!L.some(l => l.t)) { $('#lylist').innerHTML = '<li class="none">Pas encore de paroles.<div class="acts" style="margin-top:10px"><button type="button" class="btn pri" data-lynet>Chercher sur internet</button><button type="button" class="btn" data-goto="text">Écrire ou coller le texte</button></div></li>'; return; }
   if ($('#lyinp')) $('#lyinp').id = ''; // zone remplacée : elle ne doit plus rien enregistrer en disparaissant
   let pb = -1;
   $('#lylist').innerHTML = L.map((l, i) => {
@@ -3187,7 +3188,7 @@ async function netLyrics() {
     : r.mode === 'sync' ? `Paroles reprises d'internet${r.off ? `, décalées de ${r.off > 0 ? '+' : '−'}${Math.abs(r.off).toFixed(1).replace('.', ',')} s pour suivre ton audio` : ''}. Vérifie le calage.`
     : 'Texte repris d\'internet, sans calage : dans « Corriger », touche « Plus », puis « Placer les lignes sans repère ».', 7000);
 }
-document.addEventListener('click', e => { if (e.target.closest('[data-lynet]')) netLyrics(); });
+document.addEventListener('click', e => { if (e.target.closest('[data-lynet]')) netLyrics(); else if (e.target.closest('#lylist [data-goto]')) { LY.mode = 'text'; renderLyrPanel(); } });
 // après les paroles posées par l'IA : si internet a la même chanson (synchronisée, même durée à 3 s près), on la préfère
 async function autoNetLyrics(S) {
   const mine = S.lyrics && S.lyrics.lines; if (!mine || !S.title) return;
