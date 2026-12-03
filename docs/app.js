@@ -53,7 +53,7 @@ const PEAKRATE = 100;
 // même numéro de version que dans index.html, sinon le navigateur peut garder un ancien moteur
 const WORKERJS = (() => { const t = document.querySelector('script[src^="worker.js"]'); return t ? t.getAttribute('src') : 'worker.js'; })();
 
-const PF = { open:'ask', view:'grid', nota:'fr', zoom:90, speed:1, met:false, syn:false, simp:false, inst:'piano', oct:false, vol:0.9, dock:true, lab:'note', dcol:true, abc:'fr', metv:0.7, mets:'clic', meta:true, metb:1, metf:true, metseul:false, count:0, tr:false, tra:0.6, trz:1, trs:0.05, trn:2, jp:true, jb:true, jg:false, vp:0.7, vb:0.75, vg:0.7, sty:'plaque', real:true, anim:'auto' };
+const PF = { open:'ask', side:'lyr', view:'grid', nota:'fr', zoom:90, speed:1, met:false, syn:false, simp:false, inst:'piano', oct:false, vol:0.9, dock:true, lab:'note', dcol:true, abc:'fr', metv:0.7, mets:'clic', meta:true, metb:1, metf:true, metseul:false, count:0, tr:false, tra:0.6, trz:1, trs:0.05, trn:2, jp:true, jb:true, jg:false, vp:0.7, vb:0.75, vg:0.7, sty:'plaque', real:true, anim:'auto' };
 try { const l = JSON.parse(localStorage.getItem('levilab-prefs') || '{}'); if (l && typeof l === 'object') Object.keys(PF).forEach(k => { if (typeof l[k] === typeof PF[k]) PF[k] = l[k]; }); } catch (e) {}
 if (!['fr','en','deg'].includes(PF.nota)) PF.nota = 'fr';
 PF.abc = PF.nota === 'deg' ? (PF.abc === 'en' ? 'en' : 'fr') : PF.nota;
@@ -981,7 +981,7 @@ function togglePlay() {
     startPlay();
   } else audio.pause();
 }
-const lyrLive = () => { const on = !audio.paused && NOW.li >= 0; $('#lyread').classList.toggle('live', on); const p = on && $('#sbody').dataset.tab === 'lyr' && $('#lyread p.on'); if (p && p.offsetParent) lyrGlide(p); };
+const lyrLive = () => { const on = !audio.paused && NOW.li >= 0; $('#lyread').classList.toggle('live', on); const p = on && ($('#sbody').dataset.tab === 'lyr' || sideLyr()) && $('#lyread p.on'); if (p && p.offsetParent) lyrGlide(p); };
 audio.addEventListener('play', () => { if (SWAP) return; setPlayIcon(); lyrLive(); });
 audio.addEventListener('pause', () => { if (SWAP) return; setPlayIcon(); lyrLive(); if (!CNT) LVSon.hush(); });
 audio.addEventListener('ended', () => { setPlayIcon(); TL.need = true; });
@@ -1535,7 +1535,7 @@ let LYG = 0, LYHAND = 0;
 ['wheel', 'touchmove'].forEach(n => $('#panes').addEventListener(n, () => { LYHAND = performance.now(); LYG++; }, { passive: true }));
 function lyrGlide(li) {
   if (performance.now() - LYHAND < 3500) return;
-  const p = $('#panes'), pr = p.getBoundingClientRect(), r = li.getBoundingClientRect(), to = clamp(p.scrollTop + r.top - pr.top - p.clientHeight * 0.36 + r.height / 2, 0, p.scrollHeight - p.clientHeight), from = p.scrollTop, me = ++LYG, t0 = performance.now();
+  const p = li.closest('.p-lyr.side') || $('#panes'), pr = p.getBoundingClientRect(), r = li.getBoundingClientRect(), to = clamp(p.scrollTop + r.top - pr.top - p.clientHeight * 0.36 + r.height / 2, 0, p.scrollHeight - p.clientHeight), from = p.scrollTop, me = ++LYG, t0 = performance.now();
   if (RM) { p.scrollTop = to; return; }
   const ms = clamp(Math.abs(to - from) * 2.2, 260, 620), step = now => { if (me !== LYG) return; const x = Math.min(1, (now - t0) / ms); p.scrollTop = from + (to - from) * (1 - Math.pow(1 - x, 4)); if (x < 1) requestAnimationFrame(step); };
   requestAnimationFrame(step);
@@ -1609,17 +1609,41 @@ function tabLine() { const b = $(`#stabs [data-tab="${$('#sbody').dataset.tab}"]
 new ResizeObserver(tabLine).observe($('#stabs'));
 function setTab(t) {
   if (t === 'inst' && !isPhone()) t = 'grid';
+  if (t === 'lyr' && sideOn()) t = 'grid';
   const old = $('#sbody').dataset.tab, ord = ['grid', 'lyr', 'inst', 'mix'], dir = Math.sign(ord.indexOf(t) - ord.indexOf(old));
   if (dir) requestAnimationFrame(() => anim($(`#panes .p-${t}`), [{ transform: `translateX(${dir * 28}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], 420, SPRING));
   $('#sbody').dataset.tab = t; tabLine(); $$('#stabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === t)));
   if (t !== 'grid' && SECM) secClose(true);
   if (t !== 'grid' && TL.sel >= 0) { pendDrop(true); TL.sel = -1; renderEditor(); TL.need = true; }
   if (t === 'mix') { $('#stabs [data-tab=mix]').classList.remove('new'); if (W && W.iaFresh) { W.iaFresh = false; $$('#mixbox .mxr').forEach((r, i) => anim(r, [{ transform: 'translateY(14px)', opacity: 0 }, { transform: 'none', opacity: 1 }], 320, EASE, { delay: i * 70, fill: 'backwards' })); } }
-  commitLine(); commitText(); LY.tap = false; $('#lyr').hidden = t !== 'lyr'; if (t === 'lyr' && W) renderLyrPanel();
+  commitLine(); commitText(); LY.tap = false; $('#lyr').hidden = t !== 'lyr' && !sideLyr(); if ((t === 'lyr' || sideLyr()) && W) renderLyrPanel();
   $('#panes').scrollTop = 0;
   if (W) requestAnimationFrame(() => { if (t === 'inst' || !isPhone()) renderInst(); if (t === 'grid') { sizeTL(); GRID.cur = null; markGridBar(true); } });
 }
-function placeInst() { const p = $('.p-inst'), to = isPhone() ? $('#panes') : $('#aside'); if (p.parentElement !== to) to.appendChild(p); if (!isPhone() && $('#sbody').dataset.tab === 'inst') setTab('grid'); }
+// Travailler sur ordinateur : colonne de droite « Paroles | Instrument », sous l'accord en cours ; la grille garde toute la hauteur
+const sideOn = () => travail() && !isPhone();
+const sideLyr = () => sideOn() && PF.side !== 'inst';
+function placeLyr() {
+  const p = $('.p-lyr'), on = sideOn(); if (!p) return;
+  let box = $('#sidep');
+  if (on && !box) {
+    box = document.createElement('div'); box.id = 'sidep'; box.className = 'sidep';
+    box.innerHTML = '<div class="seg sidetab" role="group" aria-label="Panneau de droite"><button type="button" data-st="lyr">Paroles</button><button type="button" data-st="inst">Instrument</button></div>';
+    box.addEventListener('click', e => { const b = e.target.closest('[data-st]'); if (!b || b.dataset.st === PF.side) return; PF.side = b.dataset.st; savePF(); placeLyr(); });
+    $('#sbody').appendChild(box);
+  }
+  if (box) box.hidden = !on;
+  if (on && p.parentElement !== box) box.appendChild(p);
+  if (!on && p.parentElement !== $('#panes')) $('#panes .p-grid').after(p);
+  p.classList.toggle('side', on);
+  if (box) { box.dataset.st = PF.side === 'inst' ? 'inst' : 'lyr'; box.querySelectorAll('[data-st]').forEach(b => b.classList.toggle('on', b.dataset.st === box.dataset.st)); }
+  placeInst();
+  if (on && $('#sbody').dataset.tab === 'lyr') setTab('grid');
+  $('#lyr').hidden = !(sideLyr() || $('#sbody').dataset.tab === 'lyr');
+  if (!$('#lyr').hidden && W) renderLyrPanel();
+  if (on && PF.side === 'inst' && W) requestAnimationFrame(renderInst);
+}
+function placeInst() { const p = $('.p-inst'), to = isPhone() ? $('#panes') : sideOn() && $('#sidep') ? $('#sidep') : $('#aside'); if (p.parentElement !== to) to.appendChild(p); if (!isPhone() && $('#sbody').dataset.tab === 'inst') setTab('grid'); }
 $('#stabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) setTab(b.dataset.tab); });
 $('#lymode').addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (!b) return; commitLine(); commitText(); LY.mode = b.dataset.m; LY.tap = false; renderLyrPanel(); });
 // le texte tapé est gardé dès qu'on quitte la zone (bouton, onglet, Enregistrer…), toujours annulable
@@ -2167,7 +2191,7 @@ function updateDoubt() {
 $('#bdoubt').addEventListener('click', () => { if (!W) return; if (!editing()) setEdit(true); nextDoubt(); });
 function refreshAll() { if (!W) return; syncKeys(); syncEdit(); NOW.li = -2; autoLevel(W); updateDoubt(); renderGrid(); NOW.ci = -2; NOW.bi = -1; IV.prev = null; renderHead(); renderTools(); renderEditor(); updateNow(true); TL.need = true; if (!$('#lyr').hidden) renderLyrPanel(); }
 function renderStudio() {
-  $('#sempty').hidden = !!W; $('#sbody').hidden = !W; syncSong(); placeInst(); if (!W) $('#resume').hidden = true;
+  $('#sempty').hidden = !!W; $('#sbody').hidden = !W; syncSong(); placeInst(); placeLyr(); if (!W) $('#resume').hidden = true;
   if (!W) return;
   syncControls(); refreshAll(); renderIA();
   requestAnimationFrame(() => { sizeTL(); sizeMini(); draw(); });
@@ -2320,7 +2344,7 @@ function setMode(m) {
     commitLine(); commitText(); pendDrop(true); if (SECM) secClose();
     ED.on = false; LY.tap = false; LY.mode = 'read'; TL.sel = -1; setMenu(false);
   }
-  MODE = m; document.body.dataset.mode = m;
+  MODE = m; document.body.dataset.mode = m; placeLyr();
   if (W) { refreshAll(); renderLyrPanel(); renderIA(); }
 }
 document.body.dataset.mode = MODE;
@@ -2383,7 +2407,7 @@ $('#babandon').addEventListener('click', abandon); $('#bvers').addEventListener(
 $('#btools').addEventListener('click', () => { setTab('grid'); $('#tools').hidden = !$('#tools').hidden; if (!$('#tools').hidden) $('#tools').scrollIntoView({ block: 'nearest' }); });
 $('#bmore').addEventListener('click', () => setMore(!$('#tpmore').classList.contains('open')));
 $('#bmorex').addEventListener('click', () => setMore(false));
-function onDeviceChange() { if (applyDevice()) { setMore(false); IV.keys = null; IV.prev = null; INS.z = null; placeInst(); syncSong(); if (W) { syncEdit(); renderGrid(); renderEditor(); renderInst(); requestAnimationFrame(() => { sizeTL(); TL.need = true; }); } } }
+function onDeviceChange() { if (applyDevice()) { setMore(false); IV.keys = null; IV.prev = null; INS.z = null; placeInst(); placeLyr(); syncSong(); if (W) { syncEdit(); renderGrid(); renderEditor(); renderInst(); requestAnimationFrame(() => { sizeTL(); TL.need = true; }); } } }
 MQ_PHONE.addEventListener('change', onDeviceChange);
 MQ_TOUCH.addEventListener('change', onDeviceChange);
 $('#bsave').addEventListener('click', () => doSave());
