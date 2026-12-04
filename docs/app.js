@@ -53,7 +53,7 @@ const PEAKRATE = 100;
 // même numéro de version que dans index.html, sinon le navigateur peut garder un ancien moteur
 const WORKERJS = (() => { const t = document.querySelector('script[src^="worker.js"]'); return t ? t.getAttribute('src') : 'worker.js'; })();
 
-const PF = { open:'ask', side:'lyr', view:'grid', nota:'fr', zoom:90, speed:1, met:false, syn:false, simp:false, inst:'piano', oct:false, vol:0.9, dock:true, lab:'note', dcol:true, abc:'fr', metv:0.7, mets:'clic', meta:true, metb:1, metf:true, metseul:false, count:0, tr:false, tra:0.6, trz:1, trs:0.05, trn:2, jp:true, jb:true, jg:false, vp:0.7, vb:0.75, vg:0.7, sty:'plaque', real:true, anim:'auto' };
+const PF = { open:'ask', side:'lyr', view:'grid', nota:'fr', zoom:90, speed:1, met:false, syn:false, simp:false, inst:'piano', oct:false, vol:0.9, dock:true, lab:'note', dcol:true, niv:3, abc:'fr', metv:0.7, mets:'clic', meta:true, metb:1, metf:true, metseul:false, count:0, tr:false, tra:0.6, trz:1, trs:0.05, trn:2, jp:true, jb:true, jg:false, vp:0.7, vb:0.75, vg:0.7, sty:'plaque', real:true, anim:'auto' };
 try { const l = JSON.parse(localStorage.getItem('levilab-prefs') || '{}'); if (l && typeof l === 'object') Object.keys(PF).forEach(k => { if (typeof l[k] === typeof PF[k]) PF[k] = l[k]; }); } catch (e) {}
 if (!['fr','en','deg'].includes(PF.nota)) PF.nota = 'fr';
 PF.abc = PF.nota === 'deg' ? (PF.abc === 'en' ? 'en' : 'fr') : PF.nota;
@@ -71,6 +71,7 @@ if (!['auto','on','off'].includes(PF.anim)) PF.anim = 'auto';
 setRM(PF.anim);
 const optsHTML = (list, v) => list.map(([k, l]) => `<option value="${esc(String(k))}"${String(k) === String(v) ? ' selected' : ''}>${esc(l)}</option>`).join('');
 function setOpts(el, h, v) { if (el._h !== h && document.activeElement !== el) { el.innerHTML = h; el._h = h; } if (v != null) el.value = String(v); }
+try { const l = JSON.parse(localStorage.getItem('levilab-prefs') || '{}'); if (l && l.simp === true && l.niv == null) PF.niv = 1; } catch (e) {} // « Simplifier » coché → niveau Débutant
 function savePF() { try { localStorage.setItem('levilab-prefs', JSON.stringify(PF)); } catch (e) {} }
 
 let W = null;          // chant ouvert dans le studio
@@ -103,7 +104,7 @@ function nm(pc, sk) {
   return a[p];
 }
 const keyLabel = k => nm(k.pc + TR, k.mode === 'min' ? (k.pc + TR + 3) : k.pc + TR) + (k.mode === 'min' ? ' mineur' : ' majeur');
-const cq = c => !PF.simp ? c.q : ['m', 'm7', 'm9', 'm6'].includes(c.q) ? 'm' : ['dim', 'dim7', 'm7b5'].includes(c.q) ? 'dim' : '';
+const cq = c => c.q;
 const relOf = (c, s) => ((c.r - keyAt(c.b, s).pc) % 12 + 12) % 12;
 const DOUBT = 0.8, isDoubt = c => c && c.q !== 'N' && c.cf != null && c.cf < DOUBT && !(W && W.ok);
 // couleur du degré : une par note de la gamme, gris pour un accord étranger à la tonalité
@@ -112,13 +113,13 @@ const ccol = c => (!c || c.q === 'N') ? TH.dim : PF.dcol ? TH['d' + dnum(c)] : T
 function cparts(c, nota) {
   if (!c || c.q === 'N') return ['—', ''];
   nota = nota || PF.nota;
-  const q = cq(c), sk = spellKey(c.b), bs = (!PF.simp && c.bs != null) ? c.bs : null;
+  const q = cq(c), sk = spellKey(c.b), bs = c.bs != null ? c.bs : null;
   if (nota === 'deg') return [DEG[relOf(c)], QFR[q] + (bs != null ? '/' + DEG[((bs - keyAt(c.b).pc) % 12 + 12) % 12] : '')];
   return [nm(c.r + TR, sk), (nota === 'en' ? QEN : QFR)[q] + (bs != null ? '/' + nm(bs + TR, sk) : '')];
 }
 const clab = (c, n) => cparts(c, n).join('');
 const cpcs = c => Q[cq(c)].map(i => (c.r + TR + i + 120) % 12);
-const bassPc = c => (((PF.simp || c.bs == null) ? c.r : c.bs) + TR + 120) % 12;
+const bassPc = c => ((c.bs == null ? c.r : c.bs) + TR + 120) % 12;
 // nom d'une note dans un accord : la tierce de Si7 s'écrit Ré♯, pas Mi♭
 const LET = { fr: ['Do','Ré','Mi','Fa','Sol','La','Si'], en: ['C','D','E','F','G','A','B'] }, LETPC = [0, 2, 4, 5, 7, 9, 11];
 function tone12(c, pc) {
@@ -190,7 +191,7 @@ function strum(c, t, dur, vel, up, mute) { let n = guitarNotes(c); if (up) n = n
 // ce que jouent les instruments sur le temps k : accord plaqué, arpège ou rythme
 const GRY = { 4: [[[0, 1]], [[0, 0.85], [0.5, -0.6]], [[0.5, -0.7]], [[0, 0.85], [0.5, -0.6]]], 3: [[[0, 1]], [[0, 0.75], [0.5, -0.55]], [[0, 0.75], [0.5, -0.55]]], 6: [[[0, 1]], [], [[0, -0.5]], [[0, 0.85]], [], [[0, -0.55]]], 2: [[[0, 1]], [[0, 0.8], [0.5, -0.55]]] };
 function playBeat(k, at, rate) {
-  const ci = cAtBeat(k), c = ci >= 0 ? W.chords[ci] : null; if (!c || c.q === 'N') return;
+  const ci = vAtBeat(k), c = ci >= 0 ? CH()[ci] : null; if (!c || c.q === 'N') return;
   const first = c.b === k, p = k >= W.down ? posOf(k) : 0, bar0 = p === 0, bl = (k + 1 < W.beats.length ? bt(k + 1) - bt(k) : 60 / W.bpm) / rate, T = o => at(bt(k)) + o * bl, left = (bt(c.e) - bt(k)) / rate;
   const toBar = (W.bpb - p) * bl, hold = Math.min(left, toBar), st = PF.sty, tu = cents();
   if (first || !SCH.pv) SCH.pv = voice(cpcs(c), SCH.pv); const v = SCH.pv;
@@ -223,7 +224,7 @@ let WARM = 0;
 function warmNotes() {
   if (!W || !actx || !PF.syn) return;
   const me = ++WARM, todo = new Map(), add = (i, m) => todo.set(i + m, [i, m]); let pv = null;
-  W.chords.forEach(c => { if (c.q === 'N') return; pv = voice(cpcs(c), pv); if (PF.jp) { pv.forEach(m => add('piano', m)); add('piano', pv[0] + 12); } if (PF.jb) { const b = bassMidi(c); add('basse', b); add('basse', b + 7 <= 47 ? b + 7 : b - 5); } if (PF.jg) guitarNotes(c).forEach(m => add('guitare', m)); });
+  CH().forEach(c => { if (c.q === 'N') return; pv = voice(cpcs(c), pv); if (PF.jp) { pv.forEach(m => add('piano', m)); add('piano', pv[0] + 12); } if (PF.jb) { const b = bassMidi(c); add('basse', b); add('basse', b + 7 <= 47 ? b + 7 : b - 5); } if (PF.jg) guitarNotes(c).forEach(m => add('guitare', m)); });
   const list = Array.from(todo.values()), idle = window.requestIdleCallback ? f => requestIdleCallback(f, { timeout: 400 }) : f => setTimeout(f, 30);
   const step = () => { if (me !== WARM) return; while (list.length) { const [i, m] = list.shift(); if (LVSon.warm(i, m)) break; } if (list.length) idle(step); };
   idle(step);
@@ -233,6 +234,51 @@ function warmNotes() {
 function bIdx(t) { const b = W.beats; if (t < b[0]) return 0; let lo = 0, hi = b.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (b[m] <= t) lo = m; else hi = m - 1; } return lo; }
 function cAtBeat(k) { const ch = W.chords; let lo = 0, hi = ch.length - 1, r = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (ch[m].b <= k) { r = m; lo = m + 1; } else hi = m - 1; } return (r >= 0 && ch[r].e > k) ? r : -1; }
 function cStartAt(k) { const i = cAtBeat(k); return (i >= 0 && W.chords[i].b === k) ? i : -1; }
+/* ---------- niveaux de grille ----------
+   3 Avancé = la grille enregistrée (référence, telle quelle). 2 Intermédiaire et 1 Débutant en sont déduits, pour l'affichage
+   et les sons seulement. On corrige toujours la référence : chaque accord affiché garde « src », l'accord de référence dessous.
+   Champ « lv » d'un accord (1 par défaut) : niveau minimal où il apparaît (un accord de passage : lv 3). */
+const NIV = { 1: 'Débutant', 2: 'Intermédiaire', 3: 'Avancé' };
+const lvlOf = () => (PF.niv === 1 || PF.niv === 2) ? PF.niv : 3;
+const Q2 = { '9': '7', m9: 'm7', maj9: 'maj7', '13': '7', add9: '', '6': '', m6: 'm' };
+const q1 = q => q === 'N' ? 'N' : ['m', 'm7', 'm9', 'm6'].includes(q) ? 'm' : ['dim', 'dim7', 'm7b5'].includes(q) ? 'dim' : q === 'aug' ? 'aug' : '';
+let CHV = null;
+function CH() {
+  if (!W) return [];
+  const L = lvlOf(); if (L === 3) return W.chords;
+  if (!CHV || CHV.L !== L || CHV.src !== W.chords || CHV.n !== W.chords.length) CHV = { L, src: W.chords, n: W.chords.length, list: reduceChords(W.chords, L) };
+  return CHV.list;
+}
+function reduceChords(src, L) {
+  let out = [], gap = null;
+  src.forEach((c, i) => {
+    if ((c.lv || 1) > L) { const p = out[out.length - 1]; if (p && p.e === c.b) p.e = c.e; else if (gap == null) gap = c.b; return; } // caché : le précédent le couvre
+    const o = Object.assign({}, c, { src: i, q: L === 1 ? q1(c.q) : (Q2[c.q] != null ? Q2[c.q] : c.q) });
+    if (L === 1) delete o.bs;
+    if (gap != null) { o.b = Math.min(o.b, gap); gap = null; }
+    out.push(o);
+  });
+  if (L === 1 && out.length) { // au plus un changement par demi-mesure : l'accord qui y dure le plus l'emporte
+    const h = W.bpb % 2 === 0 ? W.bpb / 2 : W.bpb, last = W.beats.length - 1, wins = [], res = [];
+    if (W.down > 0) wins.push([0, W.down]);
+    for (let a = W.down; a < last; a += h) wins.push([a, Math.min(last, a + h)]);
+    let j0 = 0;
+    wins.forEach(([a, z]) => {
+      let best = null, bo = 0;
+      while (j0 < out.length && out[j0].e <= a) j0++;
+      for (let j = j0; j < out.length && out[j].b < z; j++) { const ov = Math.min(out[j].e, z) - Math.max(out[j].b, a); if (ov > bo) { bo = ov; best = out[j]; } }
+      if (!best) return;
+      const p = res[res.length - 1];
+      if (p && p.e === a && p.src === best.src) { p.e = z; return; }
+      res.push(Object.assign({}, best, { b: p && p.e === a ? a : Math.max(a, best.b), e: z }));
+    });
+    out = res;
+  }
+  const m = []; // accords pareils qui se suivent : un seul
+  out.forEach(c => { const p = m[m.length - 1]; if (p && p.e === c.b && p.r === c.r && p.q === c.q && (p.bs == null ? -1 : p.bs) === (c.bs == null ? -1 : c.bs)) { p.e = c.e; if (c.cf != null && (p.cf == null || c.cf < p.cf)) p.cf = c.cf; } else m.push(Object.assign({}, c)); });
+  return m;
+}
+function vAtBeat(k) { const ch = CH(); let lo = 0, hi = ch.length - 1, r = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (ch[m].b <= k) { r = m; lo = m + 1; } else hi = m - 1; } return (r >= 0 && ch[r].e > k) ? r : -1; }
 const bt = k => W.beats[clamp(k, 0, W.beats.length - 1)];
 const barOf = k => k < W.down ? 0 : Math.floor((k - W.down) / W.bpb) + 1;
 const posOf = k => ((k - W.down) % W.bpb + W.bpb) % W.bpb;
@@ -359,7 +405,7 @@ function pendBlock() { toast("Ce changement n'est pas encore gardé : touche « 
 async function pendApply() {
   if (!PEND) return;
   const base = JSON.parse(PEND.base), key = c => [c.b, c.e, c.r, c.q, c.bs == null ? '' : c.bs].join(), had = new Set(base.map(key)), n = W.chords.filter(c => !had.has(key(c))).length;
-  const c = W.chords[TL.sel], o = base[PEND.sel], lab = o && clab(o) !== clab(c) ? `${clab(o)} → ${clab(c)}` : 'Durée modifiée';
+  const c = W.chords[TL.sel], o = base[PEND.sel], lab = o && clab(o) !== clab(c) ? `${clab(o)} → ${clab(c)}` : o && (o.lv || 1) !== (c.lv || 1) ? `Visible dès : ${NIV[c.lv || 1]}` : 'Durée modifiée';
   if (ED.all && n > 1 && !(await askConfirm(`Changer ${n} accords d'un coup (${lab}) ?`, `Changer les ${n}`, null, true))) return;
   if (!PEND) return;
   histPush('g', { f: HF.g, s: snapOf(HF.g, { chords: base }) }); PEND = null; ED.all = null; ED.t = performance.now();
@@ -372,7 +418,7 @@ const plur = (n, a, b) => `${n} ${n > 1 ? b : a}`;
 // ce qui a changé depuis l'ouverture, en clair
 function changesOf() {
   if (!W || !W.start) return [];
-  const p = JSON.parse(W.start.s), out = [], key = c => [c.b, c.e, c.r, c.q, c.bs == null ? '' : c.bs].join(), J = JSON.stringify;
+  const p = JSON.parse(W.start.s), out = [], key = c => [c.b, c.e, c.r, c.q, c.bs == null ? '' : c.bs, c.lv || 1].join(), J = JSON.stringify;
   if (W.start.auto) out.push("Nouvelle grille de l'IA");
   if (J(p.beats) !== J(W.beats) || p.bpb !== W.bpb || p.down !== W.down) out.push('Tempo ou mesures modifiés');
   const had = new Map(p.chords.map(c => [key(c), c])), n = W.chords.filter(c => !had.has(key(c))).length, v = W.chords.filter(c => { const o = had.get(key(c)); return o && o.cf != null && o.cf < DOUBT && c.cf === 1; }).length;
@@ -534,13 +580,14 @@ function renderEditor() {
   const bass = ps.concat(rest).map(p => `<button type="button" class="pick${cb === p ? ' on' : ''}" aria-pressed="${cb === p}" data-bs="${p}">${lab(p)}</button>`).join('');
   const doubt = isDoubt(c), left = W.chords.filter(isDoubt).length;
   let pend = '';
-  if (PEND) { const o = JSON.parse(PEND.base)[PEND.sel], k = edList(c).length; pend = (o && clab(o) !== clab(c) ? `${esc(clab(o))} → <b>${esc(clab(c))}</b>` : '<b>Durée modifiée</b>') + (k > 1 ? ` × ${k}` : ''); }
+  if (PEND) { const o = JSON.parse(PEND.base)[PEND.sel], k = edList(c).length; pend = (o && clab(o) !== clab(c) ? `${esc(clab(o))} → <b>${esc(clab(c))}</b>` : o && (o.lv || 1) !== (c.lv || 1) ? `<b>Visible dès : ${NIV[c.lv || 1]}</b>` : '<b>Durée modifiée</b>') + (k > 1 ? ` × ${k}` : ''); }
   ed.innerHTML = `<div class="ed-hd"><button type="button" class="ic ghost" data-op="prev" aria-label="Accord précédent"${TL.sel ? '' : ' disabled'}><svg class="i" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button><h3>${esc(clab(c))}<span>mes. ${barOf(c.b) || 'intro'}${barOf(c.e - 1) !== barOf(c.b) ? '–' + barOf(c.e - 1) : ''} · ${c.e - c.b} temps</span></h3>
     <button type="button" class="ic ghost" data-op="listen" aria-label="Écouter l'accord"><svg class="i" viewBox="0 0 24 24"><path d="M4 10v4h4l5 4V6L8 10zM17 9c1.500 1.800 1.500 4.200 0 6"/></svg></button><button type="button" class="ic ghost" data-op="loop" aria-label="Boucler ce passage"><svg class="i" viewBox="0 0 24 24"><path d="M4 12V9a3 3 0 0 1 3-3h12l-3-3M20 12v3a3 3 0 0 1-3 3H5l3 3"/></svg></button><button type="button" class="ic ghost" data-op="next" aria-label="Accord suivant"${TL.sel < W.chords.length - 1 ? '' : ' disabled'}><svg class="i" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button><button type="button" class="ic ghost" data-op="close" aria-label="Fermer la correction"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
     ${doubt && (c.alt || []).length ? `<div class="ed-sug" data-keep><span class="sm mute" style="align-self:center;flex:none">Ou bien</span>${c.alt.map((a, i) => `<button type="button" class="pick" data-sug="${i}">${esc(clab({ r: a[0], q: a[1], b: c.b }))}</button>`).join('')}</div>` : ''}
     <div class="ed-notes" role="group" aria-label="Note">${notes}</div>
     <div class="ed-line" data-keep role="group" aria-label="Type">${quals}</div>
     ${N ? '' : `<div class="ed-line" data-keep role="group" aria-label="Basse"><span class="l">Basse</span>${bass}</div>`}
+    <div class="ed-line" role="group" aria-label="Visible dès le niveau"><span class="l">Visible dès</span>${[1, 2, 3].map(n => `<button type="button" class="pick${(c.lv || 1) === n ? ' on' : ''}" aria-pressed="${(c.lv || 1) === n}" data-lv="${n}">${NIV[n]}</button>`).join('')}</div>
     <div class="ed-foot"><button type="button" class="btn sm" data-op="more" aria-expanded="${ED.more}">${ED.more ? 'Moins' : 'Plus'}</button>${nb > 1 ? `<button type="button" class="btn sm" data-op="all" aria-pressed="${!!ED.all}"${PEND ? ' disabled' : ''}>Les ${nb} pareils</button>` : ''}${doubt && !PEND ? `<button type="button" class="btn sm" data-op="okchord">C'est juste</button>` : ''}${left && !PEND ? `<button type="button" class="btn sm" data-op="nextdoubt">${doubt ? 'Passer' : 'Suivant'} (${left})</button>` : ''}</div>
     ${ED.more ? `<div class="ed-more">
       <div class="row"><span>Début</span><span class="acts"><button type="button" class="btn sm" data-op="b-">← 1 temps</button><button type="button" class="btn sm" data-op="b+">1 temps →</button></span></div>
@@ -867,7 +914,7 @@ addEventListener('pointermove', e => { if (PAN) PAN.w.scrollLeft = PAN.l - (e.cl
 addEventListener('pointerup', () => { PAN = null; });
 function renderInst() {
   if (!W) return;
-  const c = NOW.ci >= 0 ? W.chords[NOW.ci] : null;
+  const c = NOW.ci >= 0 ? CH()[NOW.ci] : null;
   $$('#itab button').forEach(b => b.classList.toggle('on', b.dataset.i === PF.inst));
   $('#ioct').checked = PF.oct; $('.inst').dataset.off = !isPhone() && !PF.dock ? '1' : '0'; $('#idock').textContent = PF.dock ? 'Masquer' : 'Afficher';
   if (PF.inst === 'piano') lightPiano(c);
@@ -875,17 +922,17 @@ function renderInst() {
 }
 
 function nextChordFrom(ci, k) {
-  let j = ci >= 0 ? ci + 1 : W.chords.findIndex(x => x.b > k);
+  const V = CH(); let j = ci >= 0 ? ci + 1 : V.findIndex(x => x.b > k);
   if (j < 0) return -1;
-  while (j < W.chords.length && W.chords[j].q === 'N') j++;
-  return j < W.chords.length ? j : -1;
+  while (j < V.length && V[j].q === 'N') j++;
+  return j < V.length ? j : -1;
 }
 function updateNow(force) {
   if (!W) return;
-  const t = cur(), k = bIdx(t), ci = cAtBeat(k);
+  const t = cur(), k = bIdx(t), ci = vAtBeat(k);
   if (force || ci !== NOW.ci) {
     NOW.ci = ci;
-    const c = ci >= 0 ? W.chords[ci] : null, col = ccol(c);
+    const c = ci >= 0 ? CH()[ci] : null, col = ccol(c);
     $('#sbody').style.setProperty('--cc', col);
     $('#now').classList.toggle('nc', !c || c.q === 'N');
     const p = cparts(c);
@@ -906,7 +953,7 @@ function updateNow(force) {
     const total = barOf(W.beats.length - 2);
     $('#nbar').textContent = k < W.down ? 'Intro' : `Mesure ${barOf(k)} / ${total}`;
     const j = nextChordFrom(ci, k);
-    if (j >= 0) { const n = W.chords[j]; $('#xname').innerHTML = `${esc(clab(n))}<i class="dg" style="--k:${ccol(n)}">${esc(dsub(n))}</i>`; const d = n.b - k; $('#xin').textContent = d > 0 ? `dans ${d} temps` : ''; }
+    if (j >= 0) { const n = CH()[j]; $('#xname').innerHTML = `${esc(clab(n))}<i class="dg" style="--k:${ccol(n)}">${esc(dsub(n))}</i>`; const d = n.b - k; $('#xin').textContent = d > 0 ? `dans ${d} temps` : ''; }
     else { $('#xname').textContent = '—'; $('#xin').textContent = 'fin du chant'; }
     markGridBar(false); markStruct(k, force); showLyricNow(k);
   }
@@ -964,8 +1011,8 @@ function draw() {
   }
   for (let i = 1; i < W.keys.length; i++) { const kx = X(bt(W.keys[i].b)); if (kx > -60 && kx < Wd) tag(kx + 3, ROW.wy + 3, '→ ' + keyShort(W.keys[i]), TH.accbg, TH.acc); }
   // accords
-  const ch = W.chords, y = ROW.cy, h = ROW.ch;
-  let i0 = cAtBeat(bIdx(Math.max(0, v0))); if (i0 < 0) i0 = Math.max(0, ch.findIndex(c => bt(c.e) > v0));
+  const ch = CH(), y = ROW.cy, h = ROW.ch;
+  let i0 = vAtBeat(bIdx(Math.max(0, v0))); if (i0 < 0) i0 = Math.max(0, ch.findIndex(c => bt(c.e) > v0));
   for (let i = i0; i < ch.length; i++) {
     const c = ch[i], xa = X(bt(c.b)), xb = X(bt(c.e));
     if (xa > Wd) break; if (xb < 0) continue;
@@ -1074,7 +1121,7 @@ function countShow() {
 // l'accord respire sur le temps : un peu plus sur le premier
 function beatPulse(k, ci) {
   if (RM) return; const st = k >= W.down && posOf(k) === 0, ms = Math.min(420, (bt(k + 1) - bt(k)) * 700 / PF.speed || 300);
-  if (W.chords[ci] && W.chords[ci].b !== k) anim($('#nname'), [{ transform: `scale(${st ? 1.06 : 1.03})` }, { transform: 'scale(1)' }], ms);
+  if (CH()[ci] && CH()[ci].b !== k) anim($('#nname'), [{ transform: `scale(${st ? 1.06 : 1.03})` }, { transform: 'scale(1)' }], ms);
   if (PF.view === 'grid' && $('#sbody').dataset.tab === 'grid') $$('#gridv .cur').forEach(x => { const r = x.closest('.gbar'); if (r && r.classList.contains('on')) anim(x, [{ transform: `scale(${st ? 1.07 : 1.035})` }, { transform: 'scale(1)' }], ms); });
   const d = $('#nbeats').children[posOf(k)]; if (d && k >= W.down) anim(d, [{ transform: 'scaleY(2.2)' }, { transform: 'scaleY(1)' }], ms);
 }
@@ -1421,6 +1468,7 @@ $('#ed').addEventListener('click', e => {
   if (t.dataset.r != null) return change(x => { const d = x.bs == null ? null : x.bs - x.r; x.r = +t.dataset.r; if (x.q === 'N') x.q = ''; if (d != null) { const p = (x.r + d + 24) % 12; if (Q[x.q].some(i => (x.r + i) % 12 === p)) x.bs = p; else delete x.bs; } });
   if (t.dataset.q != null) return change(x => { x.q = t.dataset.q; });
   if (t.dataset.bs != null) return change(x => { x.bs = +t.dataset.bs; });
+  if (t.dataset.lv != null) return change(x => { const n = +t.dataset.lv; if (n > 1) x.lv = n; else delete x.lv; });
   if (t.dataset.sug != null) { const a = c.alt[+t.dataset.sug]; return change(x => { x.r = a[0]; x.q = a[1]; delete x.bs; }); }
   if (t.dataset.op === 'okchord') {
     if (performance.now() - ED.t < 600) return; // double clic : le second ne valide pas l'accord suivant
@@ -1709,7 +1757,7 @@ function renderRead() {
     if (!l.t) return '<div class="br"></div>';
     if (SECRE.test(l.t)) return `<p class="hd">${esc(l.t.replace(/^[\s[(]+|[\])\s:]+$/g, ''))}</p>`;
     let cs = [];
-    if (l.b != null) { const nx = syn[syn.indexOf(l) + 1], z = nx ? Math.min(nx.b, l.b + W.bpb * 8) : l.b + W.bpb * 2; cs = W.chords.filter(c => c.q !== 'N' && c.e > l.b && c.b < z).map(c => clab(c)).filter((c, j, a) => !j || c !== a[j - 1]); }
+    if (l.b != null) { const nx = syn[syn.indexOf(l) + 1], z = nx ? Math.min(nx.b, l.b + W.bpb * 8) : l.b + W.bpb * 2; cs = CH().filter(c => c.q !== 'N' && c.e > l.b && c.b < z).map(c => clab(c)).filter((c, j, a) => !j || c !== a[j - 1]); }
     return `<p data-i="${i}"${i === cur ? ' class="on"' : ''}>${cs.length ? `<small>${cs.map(c => esc(c).replace(/ /g, '')).join(' ')}</small>` : ''}${esc(l.t)}</p>`;
   }).join('');
   NOW.li = -2;
@@ -2007,7 +2055,7 @@ $('#lystruct').addEventListener('click', async () => {
 $('#lycopy').addEventListener('click', () => {
   if (!W) return;
   const L = lyrLines().filter(l => l.t), out = [], synced = L.filter(l => isSung(l) && l.b != null).sort((p, q) => p.b - q.b);
-  const chordsIn = (a, z) => W.chords.filter(c => c.q !== 'N' && c.e > a && c.b < z).map(c => clab(c));
+  const chordsIn = (a, z) => CH().filter(c => c.q !== 'N' && c.e > a && c.b < z).map(c => clab(c));
   out.push(W.title + (W.artist ? ' – ' + W.artist : ''), (W.keys.length > 1 ? 'Tonalités : ' + W.keys.map(keyShort).join(' → ') : 'Tonalité : ' + keyLabel(W.key)) + ' · ' + Math.round(W.bpm) + ' BPM', '');
   L.forEach(l => {
     if (SECRE.test(l.t)) { out.push('', l.t); return; }
@@ -2042,20 +2090,21 @@ function barsIn(a, z) {
 const GRID = { cells: {} };
 function renderGrid() {
   renderStruct(); MINI.need = true;
+  CHV = null; syncNiv(); // les accords ont pu changer : la vue du niveau est recalculée
   const box = $('#gridv'); if (!W || PF.view !== 'grid') { box.hidden = true; return; }
-  box.hidden = false; GRID.cells = {};
+  box.hidden = false; GRID.cells = {}; const V = CH();
   const rs0 = secRanges();
   // deux mesures par ligne sur téléphone quand les accords changent souvent, quatre sinon
-  const cols = isPhone() && W.chords.length / Math.max(1, (W.beats.length - 1) / W.bpb) > 1.35 ? 2 : W.bpb > 4 && isPhone() ? 2 : 4;
+  const cols = isPhone() && V.length / Math.max(1, (W.beats.length - 1) / W.bpb) > 1.35 ? 2 : W.bpb > 4 && isPhone() ? 2 : 4;
   box.innerHTML = rs0.map(s => {
     const disp = s.disp;
     const bars = barsIn(s.a, s.z);
     const cells = bars.map(bar => {
       const parts = [];
-      W.chords.forEach((c, ci) => { const o = Math.min(c.e, bar.z) - Math.max(c.b, bar.a); if (o > 0) parts.push([c, o, ci, c.b < bar.a]); });
+      V.forEach((c, vi) => { const o = Math.min(c.e, bar.z) - Math.max(c.b, bar.a); if (o > 0) parts.push([c, o, c.src != null ? c.src : vi, c.b < bar.a, vi]); });
       const mod = W.keys.find(k => k.b > 0 && k.b >= bar.a && k.b < bar.z);
       const lys = lyrLines().filter(l => isSung(l) && l.b != null && l.b >= bar.a && l.b < bar.z).map(l => l.t);
-      return `<div class="gbar" data-bar="${bar.no}" data-k="${bar.a}"><span class="gn">${bar.no || 'Intro'}</span><div class="gch">${parts.map(([c, o, ci]) => { const p = cparts(c), len = p.join('').length; return `<button type="button" data-ci="${ci}" data-k="${Math.max(c.b, bar.a)}" class="${PF.dcol ? 'dc ' : ''}${c.q === 'N' ? 'nc' : ''}${isDoubt(c) ? ' db' : ''}${len > (parts.length > 1 ? 2 : 6) ? ' many' : ''}" style="--w:${o};--k:${ccol(c)}" aria-label="Mesure ${bar.no || 'intro'}, ${c.q === 'N' ? "pas d'accord" : esc(clab(c))}${isDoubt(c) ? ', à vérifier' : ''}">${c.q === 'N' ? '–' : `<span>${esc(p[0])}${p[1] ? `<small>${esc(p[1])}</small>` : ''}</span><i class="dg">${esc(dsub(c))}</i>`}</button>`; }).join('')}</div>${mod ? `<em>→ ${esc(keyShort(mod))}</em>` : ''}${lys.length ? `<span class="gly">${esc(lys.join(' / '))}</span>` : ''}</div>`;
+      return `<div class="gbar" data-bar="${bar.no}" data-k="${bar.a}"><span class="gn">${bar.no || 'Intro'}</span><div class="gch">${parts.map(([c, o, ci, , vi]) => { const p = cparts(c), len = p.join('').length; return `<button type="button" data-ci="${ci}" data-vi="${vi}" data-k="${Math.max(c.b, bar.a)}" class="${PF.dcol ? 'dc ' : ''}${c.q === 'N' ? 'nc' : ''}${isDoubt(c) ? ' db' : ''}${len > (parts.length > 1 ? 2 : 6) ? ' many' : ''}" style="--w:${o};--k:${ccol(c)}" aria-label="Mesure ${bar.no || 'intro'}, ${c.q === 'N' ? "pas d'accord" : esc(clab(c))}${isDoubt(c) ? ', à vérifier' : ''}">${c.q === 'N' ? '–' : `<span>${esc(p[0])}${p[1] ? `<small>${esc(p[1])}</small>` : ''}</span><i class="dg">${esc(dsub(c))}</i>`}</button>`; }).join('')}</div>${mod ? `<em>→ ${esc(keyShort(mod))}</em>` : ''}${lys.length ? `<span class="gly">${esc(lys.join(' / '))}</span>` : ''}</div>`;
     }).join('');
     const nA = bars.length ? (bars[0].no || 1) : 1, nZ = bars.length ? bars[bars.length - 1].no : 1;
     return `<section class="gsec" style="--k:var(--${s.col})"><div class="gsh"><button type="button" class="gname" data-sec="${s.i}" title="Modifier cette section">${esc(disp)}</button><span class="mute sm sp">${nA}–${nZ}</span><button type="button" class="ic ghost" data-gplay="${s.i}" aria-label="Jouer ${esc(disp)}"><svg class="i" viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></svg></button><button type="button" class="ic ghost" data-gloop="${s.i}" aria-label="Boucler ${esc(disp)}"><svg class="i" viewBox="0 0 24 24"><path d="M4 12V9a3 3 0 0 1 3-3h12l-3-3M20 12v3a3 3 0 0 1-3 3H5l3 3"/></svg></button></div><div class="gbars" style="--cols:${cols}">${cells}</div></section>`;
@@ -2063,7 +2112,7 @@ function renderGrid() {
   $$('#gridv .gbar').forEach(el => { GRID.cells[el.dataset.bar] = el; });
   markGridBar(true); markNowChord(); markLoopBars(); markSel.last = -1; markSel();
 }
-function markNowChord() { $$('#gridv .cur').forEach(x => x.classList.remove('cur')); if (NOW.ci >= 0) $$(`#gridv [data-ci="${NOW.ci}"]`).forEach(x => x.classList.add('cur')); }
+function markNowChord() { $$('#gridv .cur').forEach(x => x.classList.remove('cur')); if (NOW.ci >= 0) $$(`#gridv [data-vi="${NOW.ci}"]`).forEach(x => x.classList.add('cur')); }
 function markGridBar(force) {
   if (PF.view !== 'grid' || !W) return;
   const no = barOf(bIdx(cur()));
@@ -2344,7 +2393,7 @@ function renderStudio() {
 
 /* ---------- contrôles ---------- */
 function syncControls() {
-  syncAnim(); syncMet(); $('#tmet').checked = PF.met; syncSyn(); $('#tsimp').checked = PF.simp; $('#tdcol').checked = PF.dcol; { const bd = $('#bdeg'); bd.setAttribute('aria-pressed', String(PF.nota === 'deg')); bd.classList.toggle('on', PF.nota === 'deg'); } $('#tvol').value = PF.vol; loopChanged();
+  syncAnim(); syncMet(); $('#tmet').checked = PF.met; syncSyn(); $('#tdcol').checked = PF.dcol; { const bd = $('#bdeg'); bd.setAttribute('aria-pressed', String(PF.nota === 'deg')); bd.classList.toggle('on', PF.nota === 'deg'); } $('#tvol').value = PF.vol; loopChanged();
   $('#tnota').value = PF.nota;
   $$('#tview button').forEach(b => b.classList.toggle('on', b.dataset.v === PF.view));
   $('.tlw').hidden = PF.view !== 'tl'; $('.tlh').hidden = PF.view !== 'tl';
@@ -2383,7 +2432,7 @@ function syncSyn() {
   [['piano', 'jp', 'vp'], ['basse', 'jb', 'vb'], ['guitare', 'jg', 'vg']].forEach(([i, j, v]) => { $('#j' + i).checked = PF[j]; $('#v' + i).value = PF[v]; $('#v' + i).disabled = !PF[j]; LVSon.vol(i, PF[v]); });
   $('#tsty').value = PF.sty; $('#tsnd').value = PF.real ? '1' : '0'; $('#sndcred').hidden = !PF.real;
 }
-const hearNow = () => { if (!W || !audio.paused) return; const ci = cAtBeat(bIdx(cur())), c = ci >= 0 && W.chords[ci].q !== 'N' ? W.chords[ci] : W.chords.find(x => x.q !== 'N'); if (c) { LVSon.hush(); hearChord(c); } };
+const hearNow = () => { if (!W || !audio.paused) return; const V = CH(), ci = vAtBeat(bIdx(cur())), c = ci >= 0 && V[ci].q !== 'N' ? V[ci] : V.find(x => x.q !== 'N'); if (c) { LVSon.hush(); hearChord(c); } };
 [['piano', 'jp', 'vp'], ['basse', 'jb', 'vb'], ['guitare', 'jg', 'vg']].forEach(([i, j, v]) => {
   $('#j' + i).addEventListener('change', e => { PF[j] = e.target.checked; savePF(); syncSyn(); ac(); warmNotes(); if (PF[j]) hearNow(); });
   $('#v' + i).addEventListener('input', e => { PF[v] = +e.target.value; LVSon.vol(i, PF[v]); savePF(); });
@@ -2394,7 +2443,8 @@ $('#tsnd').addEventListener('change', e => { PF.real = e.target.value === '1'; L
 $('#tdcol').addEventListener('change', e => { PF.dcol = e.target.checked; savePF(); refreshAll(); });
 $('#bdeg').addEventListener('click', () => setNota(PF.nota === 'deg' ? PF.abc : 'deg'));
 function setNota(n) { PF.nota = n; if (n !== 'deg') PF.abc = n; savePF(); syncControls(); refreshAll(); }
-$('#tsimp').addEventListener('change', e => { PF.simp = e.target.checked; savePF(); refreshAll(); });
+$('#gniv').addEventListener('click', e => { const b = e.target.closest('[data-niv]'); if (!b || !W) return; const n = +b.dataset.niv; if (n === lvlOf()) return; PF.niv = n; savePF(); CHV = null; refreshAll(); toast(`Grille : ${NIV[n]}`, 1200); });
+function syncNiv() { const L = lvlOf(); $$('#gniv [data-niv]').forEach(b => { const on = +b.dataset.niv === L; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }); }
 $('#tvol').addEventListener('input', e => { PF.vol = +e.target.value; audio.volume = PF.vol; savePF(); });
 $('#tloop').addEventListener('change', e => { if (!W) return; if (e.target.checked && !(LOOP.b > LOOP.a)) loopHere(); else { LOOP.on = e.target.checked; LOOP.in = false; loopChanged(); } });
 $('#tloopbar').addEventListener('click', () => { if (!W) return; const k = bIdx(audio.currentTime || 0); loopBar(k, k); });
@@ -2692,7 +2742,7 @@ async function persistSong(S, say, force) {
     v: 1, title: S.title.slice(0, 90), artist: (S.artist || '').slice(0, 90), style: S.style, level: S.level, levelSrc: S.levelSrc === 'manual' ? 'manual' : 'auto',
     key: { pc: S.keys[0].pc, mode: S.keys[0].mode }, keys: S.keys.map(k => ({ b: k.b, pc: k.pc, mode: k.mode })), bpm: Math.round(S.bpm * 10) / 10, bpb: S.bpb, down: S.down,
     beats: S.beats.map(t => Math.round(t * 1000) / 1000),
-    chords: S.chords.map(c => { const o = { b: c.b, e: c.e, r: c.r, q: c.q }; if (c.bs != null) o.s = c.bs; if (c.cf != null && c.cf < 1) o.c = c.cf; if (Array.isArray(c.alt) && c.cf != null && c.cf < 1) o.a = c.alt; return o; }),
+    chords: S.chords.map(c => { const o = { b: c.b, e: c.e, r: c.r, q: c.q }; if (c.bs != null) o.s = c.bs; if (c.lv > 1) o.l = c.lv; if (c.cf != null && c.cf < 1) o.c = c.cf; if (Array.isArray(c.alt) && c.cf != null && c.cf < 1) o.a = c.alt; return o; }),
     sections: (S.sections || []).map(s => { const o = { b: s.b, name: s.name }; if (s.t) o.t = s.t; if (s.x > 1) o.x = s.x; return o; }),
     lyrics: S.lyrics && Array.isArray(S.lyrics.lines) ? { lines: S.lyrics.lines.map(l => { const o = { t: l.t, b: l.b == null ? null : l.b }; if (l.a && l.b != null) o.a = 1; return o; }) } : null,
     mime: S.mime || 'audio/mpeg', dur: Math.round((S.dur || 0) * 100) / 100, tuning: S.tuning || 0,
@@ -2775,7 +2825,7 @@ function fromDetail(x, uid, id, audioPath, ia) {
   for (let i = 1; i < beats.length; i++) if (beats[i] <= beats[i - 1]) beats[i] = beats[i - 1] + 0.01;
   if (beats.length < 2) throw { u: 'Ce chant est incomplet.' };
   const last = beats.length - 1;
-  const chords = x.chords.map(c => { const o = { b: clamp(Math.round(num(c.b, 0)), 0, last), e: clamp(Math.round(num(c.e, 0)), 0, last), r: ((Math.round(num(c.r, 0)) % 12) + 12) % 12, q: (c.q === 'N' || Q[c.q]) ? c.q : '' }; if (c.s != null && isFinite(+c.s)) o.bs = ((Math.round(+c.s) % 12) + 12) % 12; if (isFinite(+c.c) && c.c != null) o.cf = clamp(+c.c, 0, 1); if (Array.isArray(c.a)) o.alt = c.a.slice(0, 3).filter(a => Array.isArray(a) && isFinite(+a[0])).map(a => [((Math.round(+a[0]) % 12) + 12) % 12, a[1] === 'm' ? 'm' : '']); return o; })
+  const chords = x.chords.map(c => { const o = { b: clamp(Math.round(num(c.b, 0)), 0, last), e: clamp(Math.round(num(c.e, 0)), 0, last), r: ((Math.round(num(c.r, 0)) % 12) + 12) % 12, q: (c.q === 'N' || Q[c.q]) ? c.q : '' }; if (c.s != null && isFinite(+c.s)) o.bs = ((Math.round(+c.s) % 12) + 12) % 12; if (isFinite(+c.c) && c.c != null) o.cf = clamp(+c.c, 0, 1); if (+c.l === 2 || +c.l === 3) o.lv = +c.l; if (Array.isArray(c.a)) o.alt = c.a.slice(0, 3).filter(a => Array.isArray(a) && isFinite(+a[0])).map(a => [((Math.round(+a[0]) % 12) + 12) % 12, a[1] === 'm' ? 'm' : '']); return o; })
     .filter(c => c.e > c.b).sort((a, b) => a.b - b.b);
   for (let i = 1; i < chords.length; i++) if (chords[i].b < chords[i - 1].e) chords[i].b = chords[i - 1].e;
   const bpb = [2, 3, 4, 6].includes(+x.bpb) ? +x.bpb : 4;

@@ -16,8 +16,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..750&family=Instrument+Sans:wdth,wght@75..100,400..700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=20261203o">
-<link rel="stylesheet" href="verre.css?v=20261203o">
+<link rel="stylesheet" href="app.css?v=20261204a">
+<link rel="stylesheet" href="verre.css?v=20261204a">
 </head>
 <body>
 <header class="top">
@@ -110,6 +110,7 @@
     <div class="panes" id="panes">
       <div class="pane p-grid">
         <div class="info" id="sinfo"></div>
+        <div class="seg wide gniv" id="gniv" role="group" aria-label="Niveau de la grille"><button type="button" data-niv="1">Débutant</button><button type="button" data-niv="2">Intermédiaire</button><button type="button" data-niv="3">Avancé</button></div>
         <div class="vbar">
           <button type="button" class="btn sm" id="bedit" aria-pressed="false">Corriger</button>
           <button type="button" class="btn sm" id="bdeg" aria-pressed="false">Degrés</button>
@@ -170,7 +171,6 @@
           <p class="mute sm trsub" id="ttv"></p>
           <label class="row sw"><span>Transposer aussi l'audio</span><input type="checkbox" id="taudio"></label>
           <label class="row sw"><span>Une couleur par degré</span><input type="checkbox" id="tdcol"></label>
-          <label class="row sw"><span>Simplifier les accords</span><input type="checkbox" id="tsimp"></label>
           <div class="row"><span>Ouverture des chants</span><select class="sel" id="topen" aria-label="Ouverture des chants"><option value="ask">Demander</option><option value="play">Travailler</option><option value="edit">Modifier</option></select></div>
           <div class="row"><span>Animations</span><select class="sel" id="tanim" aria-label="Animations"><option value="auto">Auto</option><option value="on">Oui</option><option value="off">Non</option></select></div>
           <p class="mute sm" id="tanimh" hidden>Cet appareil demande moins d'animations : en Auto, seulement des fondus doux. Choisis « Oui » pour voir les mouvements à ressort.</p>
@@ -261,13 +261,13 @@
 <div class="loading" id="loading" hidden><div class="lcard" role="status"><div class="spin" aria-hidden="true"></div><span id="loadmsg">Chargement…</span></div></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script src="vendor/supabase.js"></script>
-<script src="config.js?v=20261203o"></script>
-<script src="cloud.js?v=20261203o"></script>
-<script src="worker.js?v=20261203o"></script>
-<script src="score.js?v=20261203o"></script>
-<script src="mix.js?v=20261203o"></script>
-<script src="sons.js?v=20261203o"></script>
-<script src="app.js?v=20261203o"></script>
-<script src="interface.js?v=20261203o"></script>
+<script src="config.js?v=20261204a"></script>
+<script src="cloud.js?v=20261204a"></script>
+<script src="worker.js?v=20261204a"></script>
+<script src="score.js?v=20261204a"></script>
+<script src="mix.js?v=20261204a"></script>
+<script src="sons.js?v=20261204a"></script>
+<script src="app.js?v=20261204a"></script>
+<script src="interface.js?v=20261204a"></script>
 </body>
 </html>

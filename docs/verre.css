@@ -578,3 +578,7 @@ body[data-mode=edit] #sinfo [data-ed]::after{content:"";display:inline-block;wid
 .mxgh{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 10px;padding:8px 0 2px}.mxgh b{font-size:.95em}.mxgh span{font-size:13px;color:var(--mute)}
 .mxgh + .mxr{border-top:0}
 .mxno{margin:10px 0 0;font-size:13px;color:var(--mute)}
+
+/* niveaux de grille */
+.gniv{margin:8px 0 6px}
+.gniv button{font-size:14px}
